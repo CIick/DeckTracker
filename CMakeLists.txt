@@ -1,6 +1,9 @@
 cmake_minimum_required(VERSION 3.20)
 project(DeckTracker LANGUAGES C CXX RC)
 
+# Luau asks for a CMake version that CMake 4 no longer imitates
+set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
+
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # Static runtime, so the DLL needs nothing installed.
