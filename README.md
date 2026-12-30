@@ -24,13 +24,16 @@ For a wide deck, try **G4** (every name left, under headings with your odds, in 
 
 ## Install
 
-1. Download `msimg32.dll` from [Releases](https://github.com/CIick/DeckTracker/releases).
-2. Close Wizard101 and put the file in the game's `Bin` folder, next to `WizardGraphicalClient.exe`. That is usually `C:\ProgramData\KingsIsle Entertainment\Wizard101\Bin`.
-3. Start the game however you normally do.
+1. Download `DeckTrackerSetup.exe` from [Releases](https://github.com/CIick/DeckTracker/releases) and run it. It finds your Wizard101, from KingsIsle or Steam, and asks you to confirm the folder.
+2. Start the game however you normally do. If it was open, close it and start it again.
 
-That one file is all of it: there is nothing else to install or keep open. To update, replace the file while the game is closed. **To uninstall, delete it.**
+There is nothing else to install or keep open, and it does not need administrator rights. To update, close the game and run the newer installer.
 
-**Read [Account risk](#good-to-know) first.** Antivirus programs may also flag the DLL: it is unsigned and takes the place of a Windows library to load into a game, which is also how some malware works. Windows Defender has blocked an earlier version. Please don't take our word that it is safe; see [Check it yourself](#check-it-yourself).
+**To uninstall,** close the game and remove "Deck Tracker for Wizard101" in Windows Settings, under Apps.
+
+**By hand:** the installer only adds one file, which you can also download by itself. Put `msimg32.dll` in the game's `Bin` folder, next to `WizardGraphicalClient.exe`, and delete it to uninstall. The folder is usually `C:\ProgramData\KingsIsle Entertainment\Wizard101\Bin`.
+
+**Read [Account risk](#good-to-know) first.** Windows may warn that the installer is from an unknown publisher, because it is not signed. Antivirus programs may also flag the DLL: it is unsigned too, and takes the place of a Windows library to load into a game, which is also how some malware works. Windows Defender has blocked an earlier version. Please don't take our word that it is safe; see [Check it yourself](#check-it-yourself).
 
 ## Your files
 
@@ -44,10 +47,10 @@ The tracker keeps these in `%LOCALAPPDATA%\DeckTracker` (paste that into the add
 
 - **What it does to the game:** it draws on top of each frame, watches mouse clicks for its own buttons, and reads the game's memory and data files. It never writes to the game's memory or changes its code or files. It does not play cards, move your character, or read or ask for your password. The two things it hooks into belong to Windows: Direct3D, in `src/overlay/renderer.cpp`, and the window's messages, in `src/overlay/input.cpp`.
 - **What it sends:** nothing. There is no network code in it, and it starts no other programs.
-- **Where the DLL comes from:** GitHub builds each release from the tagged commit with [this workflow](.github/workflows/build.yml); nobody uploads it by hand. With the [GitHub CLI](https://cli.github.com/) you can check that your copy is one of those builds:
+- **Where the downloads come from:** GitHub builds each release from the tagged commit with [this workflow](.github/workflows/build.yml); nobody uploads it by hand. With the [GitHub CLI](https://cli.github.com/) you can check that your copy is one of those builds:
 
   ```powershell
-  gh attestation verify msimg32.dll --repo CIick/DeckTracker
+  gh attestation verify DeckTrackerSetup.exe --repo CIick/DeckTracker
   ```
 
 - **Other people's code:** the DLL includes [Dear ImGui](https://github.com/ocornut/imgui), [Luau](https://github.com/luau-lang/luau), [MinHook](https://github.com/YimMenu/minhook) and [stb_image](https://github.com/nothings/stb), at the exact versions in `CMakeLists.txt`.
@@ -69,6 +72,8 @@ python -m pytest
 ```
 
 The first tests the counting, the record, the message to the overlay and the reading of memory. The second runs the overlay script in every design with several kinds of deck.
+
+`pwsh -File package.ps1` then makes the installer, `dist\DeckTrackerSetup.exe`, from `installer.iss`. It downloads a fixed version of [Inno Setup](https://jrsoftware.org/isinfo.php) into `build` for that. `pwsh -File tests/test_installer.ps1` tries the installer on a pretend game folder.
 
 To change a design or add one, copy `src/overlay/deck_tracker.luau` into the [data folder](#your-files) and edit it there. The game uses that copy instead of the one in the DLL, and a saved change shows up within a second or so.
 

@@ -1,0 +1,11 @@
+The deck tracker shows your deck, your draw chances and what your opponents have cast, inside the Wizard101 window.
+
+Before you install:
+
+- It loads into the game and reads the game's memory. KingsIsle may ban accounts for that, and it applies to every account you play while it is installed.
+
+- It is a fan project, not made or approved by KingsIsle.
+
+- Close Wizard101 first if you are updating.
+
+Setup adds one file, msimg32.dll, to the game's Bin folder. To remove it, uninstall "Deck Tracker for Wizard101" in Windows Settings, under Apps. Your win-loss record stays in %LOCALAPPDATA%\DeckTracker until you delete that folder.
