@@ -27,7 +27,7 @@ For a wide deck, try **G4** (every name left, under headings with your odds, in 
 You need Windows, Wizard101 in its usual folder (`C:\ProgramData\KingsIsle Entertainment\Wizard101`) and [uv](https://docs.astral.sh/uv/getting-started/installation/), which fetches Python for you.
 
 1. Download `DeckTracker.zip` from [Releases](https://github.com/CIick/DeckTracker/releases) and unpack it somewhere it can stay.
-2. Double-click **Set up**. It downloads Python and the packages in `requirements.txt` into this folder.
+2. Double-click **Setup**. It downloads Python and the packages in `requirements.txt` into this folder.
 3. Double-click **Turn on**.
 
 **Read [Account risk](#good-to-know) first.** Antivirus programs may also flag the DLL: it is unsigned and takes the place of a Windows library to load into a game, which is also how some malware works. Windows Defender has blocked it before. Please don't take our word that it is safe; see [Check it yourself](#check-it-yourself).
@@ -48,7 +48,7 @@ Close Wizard101 and double-click **Turn off**. That removes the two files it add
 ## Check it yourself
 
 - **What it does to the game:** the DLL draws on top of each frame, watches mouse clicks for its own buttons, and starts the Python tracker. The tracker only reads the game's memory. Neither plays cards, moves your character, or reads or asks for your password. `midas/src` is all of our DLL code, about 800 lines.
-- **What it sends:** nothing leaves your PC. The DLL and the tracker talk over a named pipe on your own machine. Only **Set up** and the build download anything.
+- **What it sends:** nothing leaves your PC. The DLL and the tracker talk over a named pipe on your own machine. Only **Setup** and the build download anything.
 - **Where the DLL comes from:** GitHub builds each release from the tagged commit with [this workflow](.github/workflows/build.yml); nobody uploads it by hand. With the [GitHub CLI](https://cli.github.com/) you can check that a download is one of those builds:
 
   ```powershell
@@ -56,11 +56,11 @@ Close Wizard101 and double-click **Turn off**. That removes the two files it add
   gh attestation verify msimg32.dll --repo CIick/DeckTracker
   ```
 
-- **Other people's code:** the DLL includes [Dear ImGui](https://github.com/ocornut/imgui), [Luau](https://github.com/luau-lang/luau) and [MinHook](https://github.com/YimMenu/minhook), at the versions in `midas/scripts/deps.cmake`. The tracker uses the packages in `requirements.txt`.
+- **Other people's code:** the DLL includes [Dear ImGui](https://github.com/ocornut/imgui), [Luau](https://github.com/luau-lang/luau) and [MinHook](https://github.com/YimMenu/minhook), at the versions in `midas/scripts/deps.cmake`. The tracker uses the packages in `requirements.txt`, each fixed to one version and checksum.
 
 ## Build it yourself
 
-You need Git, uv, PowerShell 7, and Visual Studio 2022 with the C++ tools. In the project folder:
+You need Git, uv, PowerShell 7, and Visual Studio 2022 or 2026 with the C++ tools. In the project folder:
 
 ```powershell
 uv venv --python 3.13 .venv

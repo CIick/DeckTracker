@@ -1,13 +1,15 @@
-# Builds build\Release\msimg32.dll (needs Visual Studio 2022 with C++) and the card
+# Builds build\Release\msimg32.dll (needs Visual Studio 2022 or 2026 with C++) and the card
 # renderer in build\cards, if you have its source (needs the .NET 10 SDK).
 param([string]$CardRenderer = $env:CARD_RENDERER)
 $ErrorActionPreference = 'Stop'
 $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-$vs = & $vswhere -version '[17.0,18.0)' -products * -latest `
+$vs = & $vswhere -version '[17.0,19.0)' -products * -latest `
     -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-if (-not $vs) { throw 'Visual Studio 2022 with the C++ tools was not found.' }
+if (-not $vs) { throw 'Visual Studio 2022 or 2026 with the C++ tools was not found.' }
+$major = (& $vswhere -path $vs -property installationVersion).Split('.')[0]
+$generator = @{ '17' = 'Visual Studio 17 2022'; '18' = 'Visual Studio 18 2026' }[$major]
 $cmake = "$vs\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
-& $cmake -S "$PSScriptRoot\midas" -B "$PSScriptRoot\build" -G 'Visual Studio 17 2022' -A x64 "-DCMAKE_GENERATOR_INSTANCE=$vs"
+& $cmake -S "$PSScriptRoot\midas" -B "$PSScriptRoot\build" -G $generator -A x64 "-DCMAKE_GENERATOR_INSTANCE=$vs"
 if ($LASTEXITCODE) { throw 'cmake configure failed' }
 & $cmake --build "$PSScriptRoot\build" --config Release --target Midas overlay_runner --parallel
 if ($LASTEXITCODE) { throw 'build failed' }
