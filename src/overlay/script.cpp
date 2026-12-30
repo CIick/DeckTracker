@@ -16,6 +16,7 @@
 #include "input.h"
 #include "log.h"
 #include "renderer.h"
+#include "../tracker/reader.h"
 
 extern "C" IMAGE_DOS_HEADER __ImageBase; // this DLL
 
@@ -87,6 +88,16 @@ static int get_message(lua_State *L)
     else
         lua_pushnil(L);
     return 1;
+}
+
+static int get_settings(lua_State *L) // -> x, y, w, h in fractions of the frame, or nothing when it is closed
+{
+    const auto place = settings_page();
+    if (!place)
+        return 0;
+    for (const double part : *place)
+        lua_pushnumber(L, part);
+    return 4;
 }
 
 static int take_clicks_in(lua_State *L) // x, y, w, h, pass?
@@ -179,6 +190,7 @@ static void load_script(std::string_view source)
     };
     global("getMessage", get_message);
     global("getMouse", get_mouse);
+    global("getSettings", get_settings);
     global("takeClicks", take_clicks_in);
     global("getClick", get_click);
     global("isAltHeld", is_alt_held);

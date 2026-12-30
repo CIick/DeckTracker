@@ -5,6 +5,8 @@
 -- draw.image(file, x, y, w, h, tint)           draw.textWidth(text, size)
 -- getMessage() is the tracker's latest message, or nil. Colours are 0xRRGGBBAA.
 -- getMouse() is the mouse's x, y, or nothing when it is not over the game.
+-- getSettings() is where the menu of the game's settings page is, x, y, w, h in fractions of the frame,
+-- or nothing when that page is closed.
 -- takeClicks(x, y, w, h, pass?) keeps left clicks there from the game for this frame, or with pass only
 -- tells of them; getClick() returns the x, y of one. getDesign() and setDesign(id) are the word in design.txt. isAltHeld().
 -- report(text) adds a line to log.txt.
@@ -107,6 +109,8 @@ local function split(field)
 	return if field and field ~= "" then string.split(field, "|") else {}
 end
 
+local fontLines = {} -- they never change, so each is read once
+
 local function parse(message)
 	local state = { cards = {}, foes = {}, drawn = {}, fonts = {}, pips = 0, power = 0, shadow = 0, planning = true }
 	for _, line in string.split(message, "\n") do
@@ -138,6 +142,8 @@ local function parse(message)
 		elseif kind == "cast" then
 			table.insert(state.foes[#state.foes].casts,
 				{ cost = f[2], name = f[3], school = f[4], art = f[5], left = tonumber(f[6]), pictures = split(f[7]) })
+		elseif kind == "font" and fontLines[line] then
+			state.fonts[f[2]] = fontLines[line]
 		elseif kind == "font" then -- name, height of a line, and each letter's space before, ink, space after
 			local font = { height = tonumber(f[3]), letters = {} }
 			for i, widths in string.split(f[4], " ") do
@@ -145,8 +151,11 @@ local function parse(message)
 				font.letters[i + 31] = { tonumber(parts[1]), tonumber(parts[2]), tonumber(parts[3]) }
 			end
 			state.fonts[f[2]] = font
-		elseif kind == "settings" or kind == "counter" then -- places of the game's own windows, in fractions
-			state[kind] = { tonumber(f[2]), tonumber(f[3]), tonumber(f[4]), tonumber(f[5]) }
+			fontLines[line] = font
+		elseif kind == "idle" then -- not in a duel; the rest is for the design page
+			state.idle = true
+		elseif kind == "counter" then -- the place of one of the game's own windows, in fractions
+			state.counter = { tonumber(f[2]), tonumber(f[3]), tonumber(f[4]), tonumber(f[5]) }
 		end
 	end
 	return state
@@ -1921,11 +1930,7 @@ local function leftPage(current, pointed)
 end
 
 -- Draws the settings button or the page. Everything here is measured on the game's page.
-local function settings()
-	local place = state.settings
-	if not takeClicks then -- a game opened before there was a page
-		return
-	end
+local function settings(place)
 	local frame, frameW, frameMouse = s, W, mouse
 	local size = place[3] * W / MENU.w -- of one of the page's pixels
 	s *= size
@@ -2023,17 +2028,20 @@ function OnFrame(width, height)
 	LANE = math.max(100, W / 2 - HAND - EDGE - 2)
 	WIDTH = math.min(132, LANE)
 	mouse, hovered = nil, nil
-	if getMouse then -- not in a game opened before hovering was added
-		local x, y = getMouse()
-		if x then
-			mouse = { x = x / s, y = y / s }
-		end
+	local x, y = getMouse()
+	if x then
+		mouse = { x = x / s, y = y / s }
 	end
 
-	if state.settings then -- the settings page is open, and the deck would cover its buttons
-		return settings()
+	-- Asked for in every frame, not part of the message, so that the button comes and goes with the page
+	local place = { getSettings() }
+	if place[1] then -- the settings page is open, and the deck would cover its buttons
+		return settings(place)
 	end
 	picking = false
+	if state.idle then
+		return
+	end
 	state.foesAside = aside.left
 	ox = -aside.left
 	state.foesBottom = paintFoes()

@@ -84,6 +84,16 @@ static int get_mouse(lua_State *L)
         return 0;
     return lua_pushnumber(L, mouse_x), lua_pushnumber(L, mouse_y), 2;
 }
+static int get_settings(lua_State *L) // from a line of the message, which only has it in tests
+{
+    const auto at = message.find("\nsettings\t");
+    if (at == std::string::npos)
+        return 0;
+    std::istringstream in(message.substr(at + 10));
+    for (double part; lua_gettop(L) < 4 && in >> part;)
+        lua_pushnumber(L, part);
+    return lua_gettop(L);
+}
 static int get_click(lua_State *L)
 {
     if (!clicked)
@@ -117,7 +127,6 @@ int main(int count, char **arguments)
     setvbuf(stdout, nullptr, _IOFBF, 1 << 20);
     const std::string source = read(arguments[1]);
     message = read(arguments[2]);
-    const bool old_game = count > 3; // any third argument: the functions a DLL from before the picker had
     char windows[MAX_PATH];
     GetWindowsDirectoryA(windows, MAX_PATH);
     char font_path[MAX_PATH] = "";
@@ -141,15 +150,13 @@ int main(int count, char **arguments)
     };
     global("getMessage", get_message);
     global("getMouse", get_mouse);
-    if (!old_game)
-    {
-        global("takeClicks", take_clicks);
-        global("getClick", get_click);
-        global("isAltHeld", is_alt_held);
-        global("getDesign", get_design);
-        global("setDesign", set_design);
-        global("report", report);
-    }
+    global("getSettings", get_settings);
+    global("takeClicks", take_clicks);
+    global("getClick", get_click);
+    global("isAltHeld", is_alt_held);
+    global("getDesign", get_design);
+    global("setDesign", set_design);
+    global("report", report);
     std::size_t size = 0;
     char *code = luau_compile(source.data(), source.size(), nullptr, &size);
     if (luau_load(L, "deck_tracker", code, size, 0) != 0 || lua_pcall(L, 0, 0, 0) != 0)

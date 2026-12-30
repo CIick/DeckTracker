@@ -372,7 +372,6 @@ static const Fighter SOUL{0, "Lost Soul", 55, false}, DEAD_SOUL{0, "Lost Soul", 
 TEST(each_duel_is_recorded_once)
 {
     Loop loop;
-    loop.game.found = false;
     const std::vector<std::optional<Snapshot>> one_duel{
         snap(Phase::planning, {ME, SOUL}, {{1, CAT}}), snap(Phase::execution, {ME, DEAD_SOUL}, {{1, CAT}}),
         snap(Phase::victory, {ME}), snap(Phase::victory, {ME}), snap(Phase::ended, {ME}), std::nullopt};
@@ -384,7 +383,7 @@ TEST(each_duel_is_recorded_once)
         if (index % 6 == 0)
             CHECK(loop.shows("count\t1\t3\t4"));
         if (index % 6 >= 2)
-            CHECK(loop.sent.back() == Tracker::HIDE);
+            CHECK(loop.shows("\nidle"));
     }
     CHECK((loop.record.of("1x3") == std::pair(2, 0)));
 }
@@ -422,27 +421,24 @@ TEST(a_failed_read_does_not_end_a_duel)
     loop.step();
     CHECK(loop.sent.size() == messages); // what was there stays
     loop.step(2);
-    CHECK(loop.sent.back() == Tracker::HIDE);
+    CHECK(loop.shows("\nidle"));
     CHECK((loop.record.of("1x3") == std::pair(0, 1))); // fled
 }
 
-TEST(the_settings_page_shows_my_deck_outside_a_duel)
+TEST(outside_a_duel_my_deck_is_ready_for_the_settings_page)
 {
     const std::string font = "font\tfancy\t43\t1,2,1";
     Loop loop({font});
-    bool open = false;
-    loop.game.where = [&](Path path) {
-        CHECK(std::string(*(path.end() - 1)) == "ButtonBackground"); // outside a duel nothing else is looked for
-        return open ? std::optional(Box{0, 0, 1, 1}) : std::nullopt;
-    };
-    CHECK(loop.step() == Tracker::HIDE);
-    open = true;
+    loop.game.found = false;
+    CHECK(loop.step() == Tracker::HIDE); // nobody is in the world yet
+    loop.game.found = true;
     const std::string shown = loop.step();
-    CHECK(shown.contains("count\t0\t4\t4"));
-    CHECK(shown.ends_with("\nsettings\t0.00000\t0.00000\t1.00000\t1.00000\n" + font));
+    CHECK(shown.contains("count\t0\t4\t4") && shown.ends_with("\nidle\n" + font));
     CHECK(loop.step() == shown);
-    open = false;
-    CHECK(loop.step() == Tracker::HIDE);
+    loop.game.chosen = cards({{CAT, 5}});
+    CHECK(loop.step(1).contains("count\t0\t6\t6")); // I changed it
+    loop.game.next = [] { return snap(Phase::planning, {ME, SOUL}, {{1, CAT}}); };
+    CHECK(!loop.step().contains("\nidle") && loop.shows(font));
 }
 
 TEST(logging_out_hides_a_duel_though_the_game_keeps_it_in_memory)
@@ -456,17 +452,17 @@ TEST(logging_out_hides_a_duel_though_the_game_keeps_it_in_memory)
         open = is_open;
         for (int i = 0; i < seconds * 2; ++i)
             loop.step();
-        return loop.sent.back();
+        return loop.shows("\nidle");
     };
-    CHECK(after(1, true).contains("count\t1\t2\t3"));
-    CHECK(after(5, std::nullopt) != Tracker::HIDE); // a failed look at the windows is not a logout
-    CHECK(after(1, false) != Tracker::HIDE);        // nor is a blink
-    CHECK(after(1, true) != Tracker::HIDE);
-    CHECK(after(3, false) == Tracker::HIDE);
-    CHECK(after(5, std::nullopt) == Tracker::HIDE);
-    CHECK(after(5, false) == Tracker::HIDE); // and the leftover does not start it again
+    CHECK(!after(1, true) && loop.shows("count\t1\t2\t3"));
+    CHECK(!after(5, std::nullopt)); // a failed look at the windows is not a logout
+    CHECK(!after(1, false));        // nor is a blink
+    CHECK(!after(1, true));
+    CHECK(after(3, false));
+    CHECK(after(5, std::nullopt));
+    CHECK(after(5, false)); // and the leftover does not start it again
     CHECK((loop.record.of("1x3") == std::pair(0, 0)));
-    CHECK(after(1, true).contains("count\t1\t2\t3")); // back in, with the duel still on
+    CHECK(!after(1, true) && loop.shows("count\t1\t2\t3")); // back in, with the duel still on
 }
 
 // --- reading memory: this program's own, laid out as the game's is

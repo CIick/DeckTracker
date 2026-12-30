@@ -26,10 +26,11 @@ public:
     void step(); // call again and again
 
     static constexpr const char *HIDE = "hide"; // the message for showing nothing
+    static constexpr const char *IDLE = "idle"; // in a message for the design picker only: there is no duel
 
 private:
     void find_windows(double now);
-    void show_preview();
+    void show_preview(double now);
     void show(const DuelState &duel);
     std::optional<DuelState> equipped();
     void update(const Snapshot &now);
@@ -43,9 +44,8 @@ private:
     Outside outside;
 
     std::optional<DuelState> duel, preview;
-    double seen = 0, windows_at = -1000;
+    double seen = 0, windows_at = -1000, preview_at = -1000;
     bool playing = true; // whether a character is in the world, as far as is known
-    bool settings_open = false;
     std::vector<std::string> places;
 };
 

@@ -40,11 +40,11 @@ SETTINGS = ("settings", 105 / 800, 461 / 600, 569 / 800, 105 / 600)
 WIDE = message(62, drawn=7, extra=[COUNTER])
 
 
-def frames(tmp_path, text, lines, *options, keep=None):
+def frames(tmp_path, text, lines, keep=None):
     """The calls made in each frame, or in the first few. Every frame is checked for mistakes."""
     file = tmp_path / "message.txt"
     file.write_text(text, encoding="utf-8", newline="\n")
-    ran = subprocess.run([RUNNER, SCRIPT, file, *options], input="\n".join(lines) + "\n", capture_output=True, text=True, timeout=50, cwd=ROOT)
+    ran = subprocess.run([RUNNER, SCRIPT, file], input="\n".join(lines) + "\n", capture_output=True, text=True, timeout=50, cwd=ROOT)
     assert not re.findall(r"^report\t.*", ran.stdout, re.M)
     parts = re.split(r"^\.\n", ran.stdout, flags=re.M)
     assert len(parts) >= len(lines), ran.stdout[-500:]
@@ -197,10 +197,10 @@ def test_a_word_that_is_no_design_means_the_classic_one(tmp_path):
     assert odd == classic
 
 
-def test_games_opened_before_the_picker_still_get_the_classic_design(tmp_path):
-    (fight,) = frames(tmp_path, message(12), ["800 600 700 100 0 A1"], "old")
-    assert "My Deck" in texts(fight)
-    assert frames(tmp_path, message(12, extra=[SETTINGS]), ["800 600 700 100 0 A1"], "old") == [[]]  # no picker
+def test_outside_a_duel_there_is_only_the_settings_button(tmp_path):
+    assert frames(tmp_path, message(12, extra=[("idle",)]), ["800 600 700 100 0 A1"]) == [[]]
+    (button,) = frames(tmp_path, message(12, extra=[("idle",), SETTINGS]), ["800 600 -1 -1 0 A1"])
+    assert art(button) == {"button_rest"}
 
 
 # The game's planning screen, measured in an 800 by 600 window. It keeps its size in proportion to the height

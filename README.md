@@ -6,6 +6,14 @@ A deck tracker in the style of Hearthstone Deck Tracker, drawn inside the Wizard
 - **Left:** the spells each opponent has cast so far, and how many times.
 - **Hover over a row** to see the whole card (only if you have pictures of them, see [Good to know](#good-to-know)). If the row stands for more than one version of a spell, such as a trained one and one from your wand, you see each of them.
 
+The classic design, which you start with:
+
+![A duel with the classic design: the deck listed on the right, the opponent's spells on the left](docs/classic.jpg)
+
+"Job lanes", one of the other designs, groups the same deck by what the spells do:
+
+![The same duel with the Job lanes design](docs/job-lanes.jpg)
+
 It keeps clear of the game's own planning screen: your hand, the Pass, Draw and Flee buttons, the name plates and the globes. In a small or square window the wide designs become one column while you pick a card. When you point at your hand and it spreads out, the panels slide towards the edge until you move away. Lists that open when you point at the tracker, or hold Alt, can still cover your hand while they are open.
 
 It appears when a duel starts and hides when it ends. Clicks go through to the game, except on the button and page for choosing a design.
@@ -17,6 +25,8 @@ There are 40 ways to show your deck, most of them made for decks with many diffe
 1. Press **Escape** in the game. On the settings page, click the **cards button** above Idle and Help. It opens a page in the book.
 2. The red arrows turn through the seven groups. Point at a design to see it on the right-hand page with your equipped deck, or the current one if you are in a duel.
 3. Click it to use it, then **OK**. The game's own tabs along the top work as always and close the page too.
+
+![The page for choosing a design, in the game's settings book](docs/design-page.jpg)
 
 The choice is for every game window on this PC and is kept in `design.txt` in the [data folder](#your-files). Delete that file to go back to the classic design. The deck is hidden while the settings page is open, so that it does not cover the buttons.
 

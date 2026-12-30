@@ -3,6 +3,7 @@
 #include <Windows.h>
 
 #include <algorithm>
+#include <mutex>
 #include <unordered_map>
 
 // Where things are inside the game's objects
@@ -19,7 +20,7 @@ constexpr Address owner = 112, team = 144, school = 148, pips = 152, health = 25
 constexpr Address normal_pips = 80, power_pips = 81, shadow_pips = 89;                        // PipCount
 constexpr Address hand_cards = 72, card = 128, treasure = 197, side_deck = 200, spell_id = 204; // Hand, Spell
 constexpr Address events = 80, event_kind = 72, event_who = 76, event_spell = 88;             // CombatResolver, CombatEvent
-constexpr Address window_name = 80, windows = 112, flags = 156, area = 160;                   // Window
+constexpr Address window_name = 80, windows = 112;                                             // Window
 }
 
 // The part of GameClient that holds my character's id and the object tree. The
@@ -223,6 +224,9 @@ std::optional<Snapshot> Reader::snapshot()
 
 // Dozens of places in the game's code load the root window in the same way: from
 // a global, then from a fixed place in what that points to. The most common one is it.
+static std::mutex shared_lock;
+static std::pair<Address, std::uint32_t> shared_window_at; // the same place, for settings_page
+
 Address Reader::root_window()
 {
     const auto follow = [this](const std::pair<Address, std::uint32_t> &where) {
@@ -248,6 +252,8 @@ Address Reader::root_window()
                 if (const Address window = follow(where); window && memory.text(window + at::window_name) == "Root")
                 {
                     window_at = where;
+                    std::scoped_lock hold(shared_lock);
+                    shared_window_at = where;
                     break;
                 }
             }
@@ -261,6 +267,31 @@ Address Reader::root_window()
     if (!root)
         throw ReadError("the game has no windows yet");
     return root;
+}
+
+struct Area
+{
+    std::int32_t left, top, right, bottom; // relative to the window around it
+};
+
+// The part of a Window that says where it is, read in one go: this is done for
+// dozens of windows in every frame.
+struct WindowPart
+{
+    char name[16]; // or its address, if it is longer
+    std::int32_t name_length;
+    std::uint8_t unused[56];
+    std::uint32_t flags;
+    Area area;
+};
+static_assert(offsetof(WindowPart, flags) == 156 - at::window_name && offsetof(WindowPart, area) == 160 - at::window_name);
+
+static bool is_named(const Memory &memory, Address window, const WindowPart &part, std::string_view name)
+{
+    if (part.name_length != static_cast<std::int32_t>(name.size()))
+        return false;
+    return name.size() < sizeof(part.name) ? name == std::string_view(part.name, name.size())
+                                           : name == memory.text(window + at::window_name);
 }
 
 bool window_exists(const Memory &memory, Address root, Path path)
@@ -280,27 +311,28 @@ bool window_exists(const Memory &memory, Address root, Path path)
 
 std::optional<Box> window_box(const Memory &memory, Address root, Path path)
 {
-    struct Area
-    {
-        std::int32_t left, top, right, bottom; // relative to the window around it
-    };
     Address window = root;
-    const auto frame = memory.get<Area>(window + at::area);
+    const auto frame = memory.get<WindowPart>(window + at::window_name).area;
     Area area{};
     double x = 0, y = 0;
     for (const char *name : path)
     {
         Address next = 0;
         for (const Address child : memory.shared_vector(window + at::windows))
-            if (child && memory.text(child + at::window_name) == name && memory.get<std::uint32_t>(child + at::flags) & 1) // visible
+        {
+            if (!child)
+                continue;
+            const auto part = memory.get<WindowPart>(child + at::window_name);
+            if (part.flags & 1 && is_named(memory, child, part, name)) // visible
             {
                 next = child;
+                area = part.area;
                 break;
             }
+        }
         if (!next)
             return std::nullopt;
         window = next;
-        area = memory.get<Area>(window + at::area);
         x += area.left, y += area.top;
     }
     const double width = frame.right + 1.0, height = frame.bottom + 1.0;
@@ -311,3 +343,30 @@ std::optional<Box> window_box(const Memory &memory, Address root, Path path)
 
 bool Reader::exists(Path path) { return window_exists(memory, root_window(), path); }
 std::optional<Box> Reader::box(Path path) { return window_box(memory, root_window(), path); }
+
+// The menu at the bottom of the settings page: Quit, Idle, Help, OK. The Realms and Credits pages do not have it.
+constexpr Path SETTINGS = {"WorldView", "DeckConfiguration", "SettingPage", "ButtonBackground"};
+
+std::optional<Box> settings_page()
+{
+    static std::optional<Box> last;
+    std::pair<Address, std::uint32_t> where;
+    {
+        std::scoped_lock hold(shared_lock);
+        where = shared_window_at;
+    }
+    if (!where.first)
+        return std::nullopt;
+    const Memory memory(GetCurrentProcess());
+    try
+    {
+        const auto holder = memory.get<Address>(where.first);
+        const Address root = holder ? memory.get<Address>(holder + where.second) : 0;
+        last = root ? window_box(memory, root, SETTINGS) : std::nullopt;
+    }
+    catch (const ReadError &)
+    {
+        // it changed while it was read; the next frame looks again
+    }
+    return last;
+}

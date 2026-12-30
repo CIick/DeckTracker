@@ -10,6 +10,11 @@
 bool window_exists(const Memory &memory, Address root, Path path);
 std::optional<Box> window_box(const Memory &memory, Address root, Path path);
 
+// Where the menu of the game's settings page is, if that is open. Quick enough to
+// ask in every frame, which is how the button beside it comes and goes with it.
+// Only for the drawing thread, and nothing until a Reader has found the windows.
+std::optional<Box> settings_page();
+
 // The game, by reading its memory. The layouts are those wizwalker found
 // (github.com/Deimos-Wizard101/Wizwalker).
 class Reader : public Source

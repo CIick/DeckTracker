@@ -4,12 +4,11 @@
 // has been gone this long is over.
 constexpr double GONE_SECONDS = 1.5;
 constexpr double WINDOWS_SECONDS = 0.3;
+constexpr double PREVIEW_SECONDS = 1;
 
 // The health globe and the rest around it. The game makes it when a character enters the world and removes
 // it on logout; WorldView itself stays, and holds the character page too.
 constexpr Path WORLD = {"WorldView", "windowHUD"};
-// The menu at the bottom of the settings page: Quit, Idle, Help, OK. The Realms and Credits pages do not have it.
-constexpr Path SETTINGS = {"WorldView", "DeckConfiguration", "SettingPage", "ButtonBackground"};
 constexpr Path DECK_COUNTER = {"WorldView", "PlanningPhase", "Alignment", "PlanningPhaseSubWindow",
                                "SpellSelection", "Hand", "DeckCounter"};
 
@@ -56,7 +55,7 @@ void Tracker::step()
     else if (duel && time - seen > GONE_SECONDS)
         finish(logged_out); // or fled, or the game moved us out
     if (!duel)
-        show_preview();
+        show_preview(time);
 }
 
 void Tracker::find_windows(double now)
@@ -65,18 +64,11 @@ void Tracker::find_windows(double now)
         return;
     windows_at = now;
     places.clear();
-    settings_open = false;
     if (!game.in_world())
         return;
     try
     {
         playing = game.exists(WORLD);
-        if (const auto settings = game.box(SETTINGS))
-        {
-            places.push_back(place("settings", *settings));
-            places.insert(places.end(), fonts.begin(), fonts.end());
-            settings_open = true;
-        }
         if (duel)
             if (const auto counter = game.box(DECK_COUNTER))
                 places.push_back(place("counter", *counter));
@@ -87,24 +79,31 @@ void Tracker::find_windows(double now)
     }
 }
 
-// Outside a duel there is only the design picker, which shows my equipped deck.
-void Tracker::show_preview()
+// Outside a duel there is only the design picker, which shows my equipped deck. It is
+// ready before the settings page opens, so that the two can appear together.
+void Tracker::show_preview(double now)
 {
-    if (!settings_open)
+    if (!game.in_world())
+        return outside.show(HIDE);
+    if (now - preview_at >= PREVIEW_SECONDS)
     {
-        preview.reset();
-        outside.show(HIDE);
-        return;
+        preview_at = now;
+        if (auto deck = equipped())
+            preview = std::move(deck);
+        else if (!playing)
+            preview.reset(); // that character has left
     }
-    if (!preview && !(preview = equipped()))
-        preview = DuelState{.deck_name = "No deck"};
-    show(*preview);
+    show(preview ? *preview : DuelState{.deck_name = "No deck"});
 }
 
 void Tracker::show(const DuelState &state)
 {
     std::string message = render(state, record.of(state.deck_id), spells);
+    if (!duel)
+        message += std::string("\n") + IDLE;
     for (const std::string &line : places)
+        message += "\n" + line;
+    for (const std::string &line : fonts)
         message += "\n" + line;
     outside.show(message);
 }
