@@ -8,7 +8,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 RUNNER = ROOT / "build" / "Release" / "overlay_runner.exe"
-SCRIPT = Path(os.environ.get("OVERLAY_SCRIPT", ROOT / "midas" / "mods" / "deck_tracker.luau"))
+SCRIPT = Path(os.environ.get("OVERLAY_SCRIPT", ROOT / "src" / "overlay" / "deck_tracker.luau"))
 DESIGNS = re.findall(r'^add\("(\w+)"', SCRIPT.read_text(encoding="utf-8"), re.M)
 SIZES = [(1904, 993), (1280, 720), (800, 600)]
 pytestmark = pytest.mark.skipif(not RUNNER.exists(), reason="run build.ps1 first")

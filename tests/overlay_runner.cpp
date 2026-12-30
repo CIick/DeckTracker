@@ -120,7 +120,9 @@ int main(int count, char **arguments)
     const bool old_game = count > 3; // any third argument: the functions a DLL from before the picker had
     char windows[MAX_PATH];
     GetWindowsDirectoryA(windows, MAX_PATH);
-    font_file = read("run/book/text.ttf"); // the game's, if the tracker has saved it
+    char font_path[MAX_PATH] = "";
+    GetEnvironmentVariableA("OVERLAY_FONT", font_path, MAX_PATH); // the game writes with another one
+    font_file = read(font_path);
     if (font_file.empty())
         font_file = read(std::string(windows) + "\\Fonts\\cambriab.ttf");
     const auto *bytes = reinterpret_cast<const unsigned char *>(font_file.data());

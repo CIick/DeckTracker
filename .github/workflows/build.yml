@@ -18,16 +18,15 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - name: Install Python packages
-        run: |
-          uv venv --python 3.13 .venv
-          if ($LASTEXITCODE) { exit 1 }
-          uv pip install --python .venv -r requirements-dev.txt
-      - name: Build the DLL
+      - name: Build
         run: ./build.ps1
-      - name: Test
-        run: .venv/Scripts/python -m pytest -n auto -ra
+      - name: Test the tracker
+        run: ./build/Release/tracker_tests.exe
+      - name: Test the overlay
+        run: |
+          python -m pip install --quiet pytest==9.2.0 pytest-xdist==3.8.0
+          if ($LASTEXITCODE) { exit 1 }
+          python -m pytest -n auto -ra
       - name: Package
         run: ./package.ps1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -51,9 +50,7 @@ jobs:
           path: dist
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: |
-            dist/DeckTracker.zip
-            dist/msimg32.dll
+          subject-path: dist/msimg32.dll
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
@@ -61,11 +58,10 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           {
+            echo "**To install:** close Wizard101 and put \`msimg32.dll\` in the game's \`Bin\` folder. Nothing else is needed. See the [README](https://github.com/$GH_REPO#readme)."
+            echo
             echo "Built by GitHub from commit $GITHUB_SHA."
             echo
-            echo "Download **DeckTracker.zip** and follow the README inside. \`msimg32.dll\` is the same DLL on its own, for checking."
-            echo
-            echo "SHA-256:"
             echo '```'
             cat dist/SHA256SUMS.txt
             echo '```'
