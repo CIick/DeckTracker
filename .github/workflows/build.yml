@@ -1,0 +1,73 @@
+# Builds the DLL from this repo's source and tests it. A tag such as v1.2.3 also
+# publishes the result as a release, signed so that anyone can check which
+# commit and which run of this file it came from.
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022 # has Visual Studio 2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Install Python packages
+        run: |
+          uv venv --python 3.13 .venv
+          if ($LASTEXITCODE) { exit 1 }
+          uv pip install --python .venv -r requirements-dev.txt
+      - name: Build the DLL
+        run: ./build.ps1
+      - name: Test
+        run: .venv/Scripts/python -m pytest -n auto -ra
+      - name: Package
+        run: ./package.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: DeckTracker
+          path: dist/
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # make the release
+      id-token: write # sign it
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: DeckTracker
+          path: dist
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/DeckTracker.zip
+            dist/msimg32.dll
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          {
+            echo "Built by GitHub from commit $GITHUB_SHA."
+            echo
+            echo "Download **DeckTracker.zip** and follow the README inside. \`msimg32.dll\` is the same DLL on its own, for checking."
+            echo
+            echo "SHA-256:"
+            echo '```'
+            cat dist/SHA256SUMS.txt
+            echo '```'
+          } > notes.md
+          gh release create "$TAG" dist/* --verify-tag --title "$TAG" --notes-file notes.md --generate-notes

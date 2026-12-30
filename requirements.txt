@@ -1,0 +1,4 @@
+# Pinned to one commit, so that what you install is what you can read.
+wizwalker @ https://github.com/CIick/Wizwalker/archive/c6efbd6e940a170deb73fc2b0c02abd2ceac39ad.zip
+katsuba==0.3.0
+pillow==13.0.0

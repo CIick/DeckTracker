@@ -1,0 +1,9 @@
+; The game imports msimg32.dll by name and looks in its own folder first. These
+; are all the functions Windows' copy has, passed on to where Windows keeps them.
+LIBRARY msimg32
+EXPORTS
+    vSetDdrawflag = passthrough_nothing @1
+    AlphaBlend = gdi32.GdiAlphaBlend @2
+    DllInitialize = passthrough_initialize @3 PRIVATE
+    GradientFill = gdi32.GdiGradientFill @4
+    TransparentBlt = gdi32.GdiTransparentBlt @5

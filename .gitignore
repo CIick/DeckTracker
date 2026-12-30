@@ -1,0 +1,19 @@
+# account credentials
+account*.yaml
+
+.venv/
+build/
+dist/
+__pycache__/
+.pytest_cache/
+
+# made while running; run/ holds pictures taken from the game
+run/
+data/history.db
+data/design.txt
+
+# kept on the author's PC: test aids that start and steer a game, notes, and
+# prototypes that contain the game's art
+tools/
+goal.md
+midas/prototype-wide-deck/
