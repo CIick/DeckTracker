@@ -120,6 +120,69 @@ TEST(enchanting_a_card_does_not_count_as_another_draw)
     CHECK((copies(d, 999) == Copies{-1, -1}));
 }
 
+constexpr Template COLOSSAL = 485049421;
+
+TEST(an_enchanted_card_that_is_a_new_one_is_not_another_draw)
+{
+    DeckState d = deck();
+    d.see_hand({{10, CAT}, {11, PIXIE}, {90, COLOSSAL, true}});
+    const int left = d.left();
+    d.see_hand({{12, CAT, false, false, COLOSSAL}, {11, PIXIE}});
+    CHECK((copies(d, CAT) == Copies{2, 3}));
+    CHECK(d.left() == left && d.total() == 17);
+    d.return_card(12); // it fizzled
+    CHECK((copies(d, CAT) == Copies{3, 3}));
+}
+
+TEST(an_enchanted_card_with_a_new_template_is_not_another_draw)
+{
+    DeckState d = deck();
+    d.see_hand({{10, CAT}, {90, COLOSSAL, true}});
+    d.see_hand({{10, CAT}}); // the two do not have to leave together
+    d.see_hand({});
+    d.see_hand({{12, 999, false, false, COLOSSAL}});
+    CHECK((copies(d, CAT) == Copies{2, 3}));
+    CHECK((copies(d, 999) == Copies{-1, -1}));
+    CHECK(d.left() == 16 && d.total() == 17);
+}
+
+TEST(a_treasure_card_stays_one_when_the_marks_go)
+{
+    DeckState d = deck();
+    d.see_hand({{90, CAT, true}, {91, COLOSSAL, true}});
+    d.see_hand({{90, CAT}, {91, COLOSSAL, true}}); // no longer marked
+    CHECK(d.left() == 17 && d.total() == 17);
+    d.see_hand({{92, CAT, false, false, COLOSSAL}}); // enchanted
+    CHECK(d.left() == 17 && d.total() == 17);
+}
+
+TEST(the_side_deck_is_a_pile_of_its_own)
+{
+    DeckState d(cards({{CAT, 3}}), cards({{CAT, 2}, {BLADE, 8}}));
+    const auto side = [&](Template card) { return *d.side_copies().find(card); };
+    CHECK((side(CAT) == Copies{2, 2}) && (side(BLADE) == Copies{8, 8}));
+    CHECK(d.left() == 3 && d.total() == 3);
+    d.see_hand({{90, CAT, true}, {91, BLADE, true}, {10, CAT}});
+    d.see_hand({{90, CAT}, {10, CAT}}); // one was played, and the other is no longer marked
+    CHECK((side(CAT) == Copies{1, 2}) && (side(BLADE) == Copies{7, 8}));
+    CHECK((copies(d, CAT) == Copies{2, 3}));
+    d.see_hand({{92, CAT, false, false, COLOSSAL}}); // enchanted; whichever of the two it was, nothing was drawn
+    d.reshuffle();
+    CHECK((side(CAT) == Copies{1, 2}) && (side(BLADE) == Copies{7, 8}));
+    d.see_hand({{93, PIXIE, true}}); // one that was not listed
+    CHECK((side(PIXIE) == Copies{0, 1}));
+}
+
+TEST(a_card_drawn_enchanted_is_a_draw)
+{
+    DeckState d = deck();
+    d.see_hand({{10, CAT}});
+    d.see_hand({}); // played
+    d.round_over();
+    d.see_hand({{12, CAT, false, false, COLOSSAL}});
+    CHECK((copies(d, CAT) == Copies{1, 3}));
+}
+
 TEST(a_fizzled_card_returns_and_can_be_drawn_again)
 {
     DeckState d = deck();
@@ -322,6 +385,18 @@ TEST(the_message_merges_lookalikes_and_lists_opponents)
     CHECK(lines.size() == 11);
 }
 
+TEST(the_message_has_the_side_deck_and_its_odds)
+{
+    FakeSpells spells;
+    DuelState duel{.deck = DeckState(cards({{CAT, 3}}), cards({{BLADE, 3}, {WAND, 1}}))};
+    duel.deck.see_hand({{90, BLADE, true}});
+    std::string sent = render(duel, {0, 0}, spells);
+    CHECK(sent.contains("\ncount\t1\t3\t3\n"));
+    CHECK(sent.contains("\nside\t3\t4\nsidecard\t1\t2\t\t\t2\t3\t67\t\t\t\nsidecard\t1\t4\t\t\t1\t1\t33\t"));
+    duel.deck = DeckState(cards({{CAT, 3}}));
+    CHECK(!render(duel, {0, 0}, spells).contains("side"));
+}
+
 // --- the tracking loop, fed made-up snapshots
 
 struct FakeGame : Source
@@ -405,6 +480,15 @@ TEST(a_fizzle_puts_the_card_back)
     now = snap(Phase::execution, {ME, SOUL}, {}, {{MISS, 0, CAT, 5}, {START_CAST, 4, CAT, 6}, {ACTION_DONE, 4, 2, 7}});
     loop.step();
     CHECK(loop.shows("count\t0\t3\t4")); // someone else's fizzle
+}
+
+TEST(an_unexpected_card_from_gear_is_shown_as_one)
+{
+    Loop loop;
+    loop.spells.pictures = true;
+    loop.game.next = [] { return snap(Phase::planning, {ME, SOUL}, {{1, CAT}, {2, 777, false, true}, {3, 778}}); };
+    loop.step();
+    CHECK(loop.shows("777g.png") && loop.shows("778.png") && loop.shows("1.png") && !loop.shows("1g.png"));
 }
 
 TEST(a_failed_read_does_not_end_a_duel)
@@ -785,6 +869,15 @@ TEST(resizing_keeps_plain_colours_and_edges)
     CHECK(content.shrink_to_fit(5).width == 5 && content.shrink_to_fit(50).width == 10);
 }
 
+TEST(a_card_from_gear_falls_back_to_the_usual_picture)
+{
+    using Names = std::vector<std::string>;
+    CHECK((card_names({.id = 7}, false) == Names{"cards/7.png"}));
+    CHECK((card_names({.id = 7}, true) == Names{"cards/7_item.png", "cards/7.png"}));
+    CHECK((card_names({.id = 7, .treasure = true}, true) == Names{"cards/7_item_treasure.png", "cards/7_treasure.png", "cards/7.png"}));
+    CHECK((card_names({.id = 7, .treasure = true, .cloaked = true}, false) == Names{"cards/7_treasure_cloaked.png", "cards/7.png"}));
+}
+
 TEST(a_damaged_picture_is_refused)
 {
     for (const std::string &file : {std::string("DDS "), std::string("nonsense"), std::string("DDS ") + std::string(200, '\xff')})
@@ -832,6 +925,7 @@ static int watch(DWORD pid, double seconds)
 
 int main(int count, char **arguments)
 {
+    setvbuf(stdout, nullptr, _IONBF, 0); // so that a crash does not hide which test it was in
     const std::string mode = count > 2 ? arguments[1] : "";
     if (mode == "watch")
         return watch(std::stoul(arguments[2]), count > 3 ? std::stod(arguments[3]) : 10);

@@ -240,30 +240,45 @@ std::string Catalog::icon(const std::string &image)
     return summoned(image, "icons", [](const Picture &picture) { return inner(picture, 0.14, 0.14, 0.86, 0.86).resize(64, 64); });
 }
 
+std::vector<std::string> card_names(const SpellInfo &spell, bool from_gear)
+{
+    const std::string plain = "cards/" + std::to_string(spell.id);
+    std::string name = plain, item = plain + "_item";
+    for (const auto &[on, word] : {std::pair(spell.treasure, "_treasure"), {spell.cloaked, "_cloaked"}})
+        if (on)
+            name += word, item += word;
+    std::vector<std::string> names{name + ".png"};
+    if (from_gear)
+        names.insert(names.begin(), item + ".png");
+    if (name != plain)
+        names.push_back(plain + ".png");
+    return names;
+}
+
 std::string Catalog::card(const SpellInfo &spell, bool from_gear)
 {
-    std::string name = "cards/" + std::to_string(spell.id);
-    for (const auto &[on, word] : {std::pair(from_gear, "_item"), {spell.treasure, "_treasure"}, {spell.cloaked, "_cloaked"}})
-        if (on)
-            name += word;
-    name += ".png";
-    auto done = drawn.find(name);
-    if (done == drawn.end())
+    for (const std::string &name : card_names(spell, from_gear))
     {
-        bool made = false;
-        try
+        auto done = drawn.find(name);
+        if (done == drawn.end())
         {
-            std::ifstream file(card_folder / std::filesystem::path(name).filename(), std::ios::binary);
-            if (file)
+            bool made = false;
+            try
             {
-                put_picture(name, read_picture(std::string(std::istreambuf_iterator<char>(file), {})));
-                made = true;
+                std::ifstream file(card_folder / std::filesystem::path(name).filename(), std::ios::binary);
+                if (file)
+                {
+                    put_picture(name, read_picture(std::string(std::istreambuf_iterator<char>(file), {})));
+                    made = true;
+                }
             }
+            catch (const std::runtime_error &)
+            {
+            }
+            done = drawn.emplace(name, made).first;
         }
-        catch (const std::runtime_error &)
-        {
-        }
-        done = drawn.emplace(name, made).first;
+        if (done->second)
+            return name;
     }
-    return done->second ? name : "";
+    return "";
 }

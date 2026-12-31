@@ -44,7 +44,10 @@ struct HandCard
 {
     std::uint32_t spell_id; // one physical card in a duel
     Template card;
-    bool from_side_deck = false; // treasure cards are drawn from a separate pile
+    bool from_side_deck = false; // treasure cards are drawn from a separate pile, with the Draw button
+    bool from_gear = false;
+    Template enchantment = 0; // the spell it was enchanted with, or 0
+    bool operator==(const HandCard &) const = default;
 };
 
 // What is left in my deck, worked out from what has been drawn.
@@ -61,21 +64,27 @@ public:
     };
 
     DeckState() = default;
-    explicit DeckState(const Cards &contents);
+    explicit DeckState(const Cards &contents, const Cards &side_deck = {});
     void see_hand(std::vector<HandCard> cards);
+    void round_over(); // the cards that left the hand so far were played or discarded, not enchanted
     void return_card(std::uint32_t spell_id); // a card went back into the deck (a fizzle)
     void reshuffle();                         // everything not in hand went back
 
     std::size_t hand_size() const { return hand.size(); }
     std::vector<Template> drawn() const; // oldest first
     Ordered<Template, Copies> copies() const; // cards not known about are added
+    Ordered<Template, Copies> side_copies() const; // the same for the side deck
     int left() const;
     int total() const;
+    bool lists(Template card) const { return contents.find(card); } // whether the deck started with one
 
 private:
-    Cards contents;
+    bool was_in_hand(const HandCard &card);
+
+    Cards contents, side_contents;
     Ordered<std::uint32_t, Template> taken; // spell_id -> what it was when first seen
-    std::vector<HandCard> hand;
+    Ordered<std::uint32_t, Template> side_taken; // from the side deck; the game stops marking them after a round
+    std::vector<HandCard> hand, gone; // gone: what left the hand in this round
 };
 
 // Chance that the next card drawn is one of `copies`.

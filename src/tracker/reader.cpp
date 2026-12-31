@@ -19,7 +19,8 @@ constexpr Address duels = 8, duel = 40;                                         
 constexpr Address people = 80, resolver = 136, round = 192, phase = 196;                      // Duel
 constexpr Address owner = 112, team = 144, school = 148, pips = 152, health = 252, hand = 272, slot = 356; // CombatParticipant
 constexpr Address normal_pips = 80, power_pips = 81, shadow_pips = 89;                        // PipCount
-constexpr Address hand_cards = 72, card = 128, treasure = 197, side_deck = 200, spell_id = 204; // Hand, Spell
+constexpr Address hand_cards = 72;                                                             // Hand
+constexpr Address enchantment = 80, card = 128, treasure = 197, from_gear = 199, side_deck = 200, spell_id = 204; // Spell
 constexpr Address events = 80, event_kind = 72, event_who = 76, event_spell = 88;             // CombatResolver, CombatEvent
 constexpr Address window_name = 80, windows = 112;                                             // Window
 }
@@ -227,8 +228,14 @@ std::optional<Snapshot> Reader::snapshot()
 
         if (const auto hand = memory.get<Address>(*me + at::hand))
             for (const Address card : memory.shared_list(hand + at::hand_cards))
+            {
+                // Some gear puts treasure cards in the main deck.
+                const bool from_gear = memory.get<std::uint8_t>(card + at::from_gear) != 0;
+                const bool treasure = memory.get<std::uint8_t>(card + at::treasure) != 0;
                 result.hand.push_back({memory.get<std::uint32_t>(card + at::spell_id), memory.get<Template>(card + at::card),
-                                       memory.get<std::uint8_t>(card + at::treasure) || memory.get<std::uint8_t>(card + at::side_deck)});
+                                       memory.get<std::uint8_t>(card + at::side_deck) || (treasure && !from_gear), from_gear,
+                                       memory.get<Template>(card + at::enchantment)});
+            }
 
         const auto my_team = memory.get<std::int32_t>(*me + at::team);
         for (const Address person : people)

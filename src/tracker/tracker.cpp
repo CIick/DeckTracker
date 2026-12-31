@@ -123,10 +123,10 @@ std::optional<DuelState> Tracker::equipped()
     {
         return std::nullopt;
     }
-    // Records are kept by everything in the deck. The side deck is not shown, or drawn from with the rest.
-    Cards all = deck.cards.main, listed = deck.cards.main;
+    // Records are kept by everything in the deck. The side deck is a pile of its own.
+    Cards all = deck.cards.main, listed = deck.cards.main, side;
     for (const auto &[card, copies] : deck.cards.side)
-        listed[card.card] += copies;
+        listed[card.card] += copies, side[card.card] += copies;
     DuelState result{.deck_id = deck_id(listed), .deck_name = deck.name, .round = 1};
     for (const auto &[card, copies] : deck.cards.gear)
     {
@@ -135,7 +135,7 @@ std::optional<DuelState> Tracker::equipped()
             result.gear.insert(card);
     }
     desk.see(std::move(deck), outside.clock());
-    result.deck = DeckState(all);
+    result.deck = DeckState(all, side);
     return result;
 }
 
@@ -146,6 +146,11 @@ void Tracker::update(const Snapshot &now)
     duel->planning = !playing_out(now.phase);
     duel->fighters.see(now.fighters);
     duel->deck.see_hand(now.hand);
+    for (const HandCard &card : now.hand)
+        if (card.from_gear && !duel->deck.lists(card.card))
+            duel->gear.insert(card.card); // from something worn that does not say so in the game's files
+    if (playing_out(now.phase))
+        duel->deck.round_over();
     if (playing_out(now.phase))
         apply(duel->log.playing(now.events), now.my_slot);
     else if (!over(now.phase))

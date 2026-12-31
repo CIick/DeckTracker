@@ -18,7 +18,7 @@ WORDS = ["Storm", "Thunder", "Lightning", "Humongofrog", "Queen", "Rusalka's", "
 ENDS = ["Shield", "Snake", "Strike", "Calypso", "Wrath", "Musicology", "Whirlwind", "Trap"]
 
 
-def message(spells, copies=1, drawn=0, costs=None, foes=2, casts=0, extra=()):
+def message(spells, copies=1, drawn=0, costs=None, foes=2, casts=0, extra=(), side=0):
     """What the tracker sends for a made-up deck, with the first ``drawn`` cards drawn."""
     costs = costs or ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "X"]
     rows, order = [], []
@@ -30,6 +30,10 @@ def message(spells, copies=1, drawn=0, costs=None, foes=2, casts=0, extra=()):
     total, left = spells * copies, sum(r[4] for r in rows)
     lines = [["deck", "My Deck", 2, 1], ["round", 3], ["count", 7, left, total], ["pips", 2, 1, 0, "Storm"], ["phase", "planning"]]
     lines += [["card", *r] for r in rows] + [["drawn", *order]]
+    if side:
+        lines += [["side", side * 2 - 1, side * 2]]
+        lines += [["sidecard", 1, f"Treasure {i}", "Myth", "art/a.png", 2 - (i == 0), 2, round(200 / side / 2), "cards/2.png", "Damage",
+                   "icons/side.png"] for i in range(side)]
     for _ in range(foes):
         lines += [["foe", "Lost Soul"]] + [["cast", "1", "Pixie", "Life", "art/a.png", 2, "cards/1.png"]] * casts
     return "\n".join("\t".join(map(str, line)) for line in [*lines, *extra])
@@ -75,6 +79,8 @@ def test_every_design_copes_with_every_deck(tmp_path, design):
         "empty": message(0) if design == "A1" else message(2, drawn=1),
         "odd costs": message(24, costs=["0", "3+1", "7+2", "14", "X", "?"]),
         "long fight": message(40, drawn=7, foes=4, casts=9),
+        "side deck": message(62, drawn=7, side=7),
+        "wide side deck": message(17, copies=3, drawn=7, side=40),
     }
     for text in decks.values():
         lines = [f"{w} {h} {x} {y} {alt} {design}" for w, h in SIZES for x, y, alt in [(-1, -1, 0), (-1, -1, 1)]]
@@ -299,7 +305,7 @@ def hand_at(width, height, reach):
 
 
 @pytest.mark.parametrize("size", [*SIZES, (1024, 768), (1280, 1024)])
-@pytest.mark.parametrize("deck", [dict(spells=62, drawn=7), dict(spells=62), dict(spells=34, copies=2, drawn=9), dict(spells=17, copies=3, drawn=5), dict(spells=5)], ids=str)
+@pytest.mark.parametrize("deck", [dict(spells=62, drawn=7), dict(spells=62), dict(spells=34, copies=2, drawn=9), dict(spells=17, copies=3, drawn=5), dict(spells=5), dict(spells=62, drawn=7, side=5), dict(spells=62, side=20), dict(spells=17, copies=3, side=2)], ids=str)
 def test_no_design_covers_the_planning_screen(tmp_path, size, deck):
     w, h = size
     k, middle = h / 600, w / h * 300
@@ -329,6 +335,40 @@ def test_panels_step_aside_for_a_spread_hand(tmp_path, size):
             continue
         for x1, y1, x2, y2 in solid(shown[i * 30 + 29], k):
             assert x2 <= middle - reach + 1 or x1 >= middle + reach - 1 or y2 < 205 or y1 >= BUTTONS_BOTTOM, design
+
+
+@pytest.mark.parametrize("deck", [dict(spells=62, drawn=7), dict(spells=17, copies=3), dict(spells=5)], ids=str)
+@pytest.mark.parametrize("side", [2, 12])
+def test_every_design_shows_the_side_deck_and_its_odds(tmp_path, deck, side):
+    shown = frames(tmp_path, message(**deck, side=side), [f"800 600 -1 -1 0 {design}" for design in DESIGNS])
+    for design, calls in zip(DESIGNS, shown):
+        said = texts(calls)
+        assert f"Side deck {side * 2 - 1}/{side * 2}" in said and said.count(f"{round(100 / side)}%") >= side, design
+        tiles = [i for i, call in enumerate(calls) if call[0] == "image" and call[6] == "icons/side.png"]
+        assert len(tiles) == side, design
+        # it does not cover anything the design wrote
+        at = said.index(f"Side deck {side * 2 - 1}/{side * 2}")
+        head = [call for call in calls if call[0] == "text"][at]
+        left, top = min(float(calls[i][1]) for i in tiles) - 2, float(head[2]) - 3
+        for call in calls[: tiles[0]]:
+            if call[0] == "text":
+                x, y, size = map(float, call[1:4])
+                assert x < left or y + size * 0.8 <= top or y >= 480, (design, call)
+
+
+def test_pointing_at_a_treasure_card_names_it(tmp_path):
+    text = message(17, copies=3, side=3)
+    (calls,) = frames(tmp_path, text, ["800 600 -1 -1 0 B4"])
+    tile = next(call for call in calls if call[0] == "image" and call[6] == "icons/side.png")
+    (calls,) = frames(tmp_path, text, [f"800 600 {float(tile[1]) + 5} {float(tile[2]) + 5} 0 B4"])
+    assert "Treasure 0  1/2  33%" in texts(calls)
+    assert [call for call in calls if call[0] == "image" and call[6] == "cards/2.png"]
+
+
+def test_a_used_up_side_deck_is_one_line(tmp_path):
+    text = message(17, extra=[("side", 0, 2), ("sidecard", 1, "Hex", "Myth", "art/a.png", 0, 2, 0, "", "Ward", "icons/side.png")])
+    (calls,) = frames(tmp_path, text, ["800 600 -1 -1 0 A1"])
+    assert "Side deck 0/2" in texts(calls) and not [call for call in calls if call[-1] == "icons/side.png"]
 
 
 def test_a_whole_card_is_shown_above_the_hand(tmp_path):

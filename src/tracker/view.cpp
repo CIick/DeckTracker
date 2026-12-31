@@ -96,6 +96,25 @@ std::string render(const DuelState &duel, std::pair<int, int> record, Spells &sp
     for (const Template card : duel.deck.drawn())
         result += "\t" + std::to_string(numbers[card]);
 
+    Rows side;
+    int side_left = 0, side_total = 0;
+    for (const auto &[card, copies] : duel.deck.side_copies())
+    {
+        Row &row = row_of(side, spells.spell(card));
+        row.copies += copies.left, side_left += copies.left;
+        row.total += copies.total, side_total += copies.total;
+    }
+    if (side_total)
+        result += line("side", side_left, side_total);
+    for (const Row &row : by_cost(side))
+    {
+        const SpellInfo &info = *row.same[0];
+        char chance[16];
+        snprintf(chance, sizeof(chance), "%.0f", 100 * draw_chance(row.copies, side_left));
+        result += line("sidecard", info.cost, info.name, info.school, spells.art(info.image), row.copies, row.total,
+                       std::string(chance), cards_of(row, spells, {}), info.kind, spells.icon(info.image));
+    }
+
     for (const Fighter &foe : duel.fighters.foes())
     {
         result += line("foe", foe.name);

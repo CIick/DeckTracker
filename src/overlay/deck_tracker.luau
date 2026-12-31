@@ -114,7 +114,7 @@ end
 local fontLines = {} -- they never change, so each is read once
 
 local function parse(message)
-	local state = { cards = {}, foes = {}, slots = {}, drawn = {}, fonts = {}, pips = 0, power = 0, shadow = 0, planning = true }
+	local state = { cards = {}, side = {}, foes = {}, slots = {}, drawn = {}, fonts = {}, pips = 0, power = 0, shadow = 0, planning = true }
 	for _, line in string.split(message, "\n") do
 		local f = string.split(line, "\t")
 		local kind = f[1]
@@ -139,6 +139,13 @@ local function parse(message)
 			for n = 2, #f do
 				table.insert(state.drawn, state.cards[tonumber(f[n])])
 			end
+		elseif kind == "side" then -- the side deck, which is drawn from with the Draw button
+			state.sideLeft, state.sideTotal = tonumber(f[2]), tonumber(f[3])
+		elseif kind == "sidecard" then
+			table.insert(state.side, {
+				cost = f[2], name = f[3], school = f[4], art = f[5], left = tonumber(f[6]), total = tonumber(f[7]),
+				chance = f[8], pictures = split(f[9]), kind = f[10], icon = f[11],
+			})
 		elseif kind == "foe" then
 			table.insert(state.foes, { name = f[2], casts = {} })
 		elseif kind == "cast" then
@@ -286,6 +293,11 @@ local function foot(x, y, w)
 	header(`Hand {state.hand}    Deck {state.left}/{state.total}`, x, y, w)
 	frame(x, TOP, w, y + BAR - TOP)
 	dockedBottom = y + BAR
+end
+
+-- How many rows of this height fit in a panel, beside `extra` for other things.
+local function fitting(h, extra)
+	return (BOTTOM - TOP - BAR * 3 - (extra or 0)) // h
 end
 
 local function oneCopy()
@@ -980,7 +992,7 @@ add("B5", "Repeats first", "Full rows for spells with several copies left. Singl
 		return card.left == 1
 	end)
 	local spent = #state.cards - #many - #single
-	local h = math.min(20, (if #single > 0 then 220 else 380) / math.max(1, #many))
+	local h = math.min(20, (BOTTOM - y - BAR - 14) * (if #single > 0 then 0.62 else 1) / math.max(1, #many))
 	y = if #many > 0 then columns(many, x, y, w, 1, h, { text = 0.56 }) else y
 	if #single > 0 then
 		header(`{#single} singles, {round(100 / state.left)}% each`, x, y, w)
@@ -1094,7 +1106,7 @@ add("C1", "What I can cast", "Rows only for spells you can afford now, dearest f
 	end)
 	header(`You can cast {copies(now)} ({odds(copies(now))} to draw one)`, x, y, w, 8.5)
 	y += BAR
-	local shown = table.move(now, 1, math.min(15, #now), 1, {})
+	local shown = table.move(now, 1, math.min(15, fitting(18, 44), #now), 1, {})
 	if #shown > 0 then
 		y = columns(shown, x, y, w, 1, 18, { text = 0.56, noChance = true, artAlpha = 0.6 })
 	end
@@ -1158,14 +1170,15 @@ add("C3", "Drawn, not remaining", "Turned round: the cards you have drawn, newes
 	header("Drawn so far, newest first", x, y, w, 8.5)
 	y += BAR
 	local n = #state.drawn
-	for i = n, math.max(1, n - 17), -1 do
+	local seen = fitting(18, 32)
+	for i = n, math.max(1, n - seen + 1), -1 do
 		local card = table.clone(state.drawn[i])
 		card.left = 1 -- drawn, but not to be shown as spent
 		row(card, x, y, w, 18, { noChance = true, noCount = true, text = 0.56 })
 		y += 18
 	end
-	if n > 18 then
-		header(`+{n - 18} earlier`, x, y, w, 8.5)
+	if n > seen then
+		header(`+{n - seen} earlier`, x, y, w, 8.5)
 		y += BAR
 	end
 	foot(x, y, w)
@@ -1176,7 +1189,7 @@ add("C4", "Watch list", "Only heals, blades and spells of eight pips or more. Th
 	local x, y = panel(w)
 	local listed, shown = {}, {}
 	for _, card in state.cards do
-		if #shown < 18 and (card.kind == "Heal" or card.kind == "Charm" or card.x or card.pips + card.shadow >= 8) then
+		if #shown < fitting(19, 14) and (card.kind == "Heal" or card.kind == "Charm" or card.x or card.pips + card.shadow >= 8) then
 			table.insert(shown, card)
 			listed[card] = true
 		end
@@ -1220,7 +1233,7 @@ end)
 add("D2", "Slide to scroll", "Full-size rows. Moving the mouse up and down the list scrolls it.", function()
 	local w, h = fit(138), 20
 	local x, y = panel(w)
-	local seen = math.min(18, #state.cards)
+	local seen = math.min(fitting(20), #state.cards)
 	local height, hidden = seen * h, #state.cards - seen
 	if over(x, y, w, height) then
 		memory.to = math.clamp((mouse.y - y - 30) / math.max(1, height - 60), 0, 1)
@@ -1443,11 +1456,12 @@ end)
 -- E. Take turns
 
 add("E1", "Pages", "Full-size rows, a page at a time. Point at the list to hold it, or at a page's costs to turn to it.", function()
-	local w, h, per = WIDTH, 20, 17
+	local w, h = WIDTH, 20
+	local per = fitting(h, 18)
 	local x, y = panel(w)
 	local n = math.ceil(#state.cards / per)
 	local page = os.clock() // 4 % n
-	if over(x, TOP, w, 470) then
+	if over(x, TOP, w, BOTTOM - TOP) then
 		page = math.min(n - 1, memory.page or page)
 	end
 	local below = y + math.min(per, #state.cards) * h
@@ -1479,7 +1493,7 @@ add("E2", "Rolling credits", "Full-size rows that keep rolling upwards. Point at
 	local w, h = WIDTH, 20
 	local x, y = panel(w)
 	local n = #state.cards
-	local seen = math.min(18, n)
+	local seen = math.min(fitting(20), n)
 	local now = os.clock()
 	if n > seen and not over(x, y, w, seen * h) then
 		memory.at = (memory.at or 0) + math.min(0.1, now - (memory.last or now)) * 0.9
@@ -1515,6 +1529,8 @@ end)
 local SHELF = { x = 160, right = 160 } -- the room to its left and right
 
 add("F1", "Bottom shelf", "Art tiles along the bottom, between the game's buttons and the name plates.", function()
+	dock(WIDTH)
+	dockedBottom = TOP - 4 -- nothing is there but the side deck
 	local left, w = SHELF.x, W - SHELF.x - SHELF.right
 	local n = #state.cards
 	local rows = if n * 24 <= w then 1 else 2
@@ -1741,12 +1757,50 @@ local function chosen()
 	return byId[getDesign and getDesign() or DEFAULT] or byId[DEFAULT]
 end
 
+-- The side deck, under whatever the design drew: a tile for each treasure card with the odds that
+-- the Draw button brings it next. The design gets less room for it.
+local SIDE_LINE = 28
+
+local function sideLines()
+	return if (state.sideLeft or 0) == 0 then 0 elseif #state.side <= 7 then 1 else 2
+end
+
+local function paintSide()
+	local w = math.max(W - EDGE - docked, WIDTH)
+	local x, y = W - w - EDGE, dockedBottom + 4
+	if W - docked - EDGE < WIDTH - 1 and (hovered or memory.open) then
+		return -- a slim design has brought something out where this would go
+	end
+	local lines, top = sideLines(), y
+	y += BAR
+	if lines > 0 then
+		local across = math.max(7, w // 19, math.ceil(#state.side / lines))
+		local cell = w / across
+		local size = math.min(cell, SIDE_LINE - 9)
+		rect(x, y, w, lines * SIDE_LINE, BODY)
+		for i, card in state.side do
+			local cx, cy = x + (i - 1) % across * cell, y + (i - 1) // across * SIDE_LINE
+			tile(card, cx, cy, cell, size, x)
+			if cell >= 14 then
+				local chance = card.chance .. "%"
+				centred(chance, cx, cy + size - 0.5, cell - 1, fitted(chance, 8, cell - 1), if card.left == 0 then GREY else GOLD)
+			end
+		end
+	end
+	local shown = `Side deck {state.sideLeft}/{state.sideTotal}`
+	for _, card in state.side do
+		if hovered and hovered.card == card then
+			shown = `{card.name}  {card.left}/{card.total}  {card.chance}%`
+		end
+	end
+	header(shown, x, top, w)
+	frame(x, top, w, BAR + lines * SIDE_LINE)
+	docked, dockedBottom = math.min(docked, x), y + lines * SIDE_LINE
+end
+
 local lastPainted
 local reported = {}
-local function paint(design)
-	if design ~= lastPainted then
-		lastPainted, memory = design, {}
-	end
+local function paintDeck(design)
 	if #state.cards == 0 then -- nothing to lay out
 		local x, y = panel(WIDTH)
 		return foot(x, y, WIDTH)
@@ -1760,6 +1814,20 @@ local function paint(design)
 			report(`design {design.id} failed: {problem}`)
 		end
 	end
+end
+
+local function paint(design)
+	if design ~= lastPainted then
+		lastPainted, memory = design, {}
+	end
+	if not state.sideTotal then
+		return paintDeck(design)
+	end
+	local bottom = BOTTOM
+	BOTTOM -= BAR + 6 + sideLines() * SIDE_LINE
+	paintDeck(design)
+	BOTTOM = bottom
+	paintSide()
 end
 
 -- What each opponent has cast, on the left.

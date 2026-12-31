@@ -3,6 +3,7 @@
 A deck tracker in the style of Hearthstone Deck Tracker, drawn inside the Wizard101 window. During a duel it shows:
 
 - **Right:** your deck, one row per spell, with pip cost, name, card art, the chance that the next card drawn is that spell, and copies left. A row dims when no copies are left. Above it are the round number and your win-loss record with this deck; below it, cards in hand and cards left in the deck.
+- **Below your deck:** your side deck, a tile for each treasure card, with copies left and the chance that the Draw button brings it next.
 - **Left:** the spells each opponent has cast so far, and how many times.
 - **Hover over a row** to see its card. If the row stands for more than one version of a spell, such as a trained one and one from your wand, you see each of them.
 
@@ -108,9 +109,10 @@ To make a release, push a tag such as `v1.0.0`.
 
 - **Every window is tracked.** Each Wizard101 window you open gets its own overlay. Characters with the same deck list share a record.
 - **Counts start from your equipped deck** plus the cards your gear adds, minus every card seen in your hand. If you log back in to the middle of a duel, cards you already played are not known, so the count is too high for that duel. Spells opponents cast before then are missing too.
-- **Cards on hover** show the name, cost, school, art and type. For the full card with its text you can supply your own pictures, as `cards\<spell number>.png` in the data folder. The program that drew ours is not public.
+- **Cards on hover** show the name, cost, school, art and type. For the full card with its text you can supply your own pictures, as `cards\<spell number>.png` in the data folder. With `_treasure` or `_item` after the number, a picture is used only for the treasure card or for the card from gear. The program that drew ours is not public.
 - **Hovered cards show the spell's own numbers**, without your gear's boosts or an enchantment.
-- **Treasure cards** drawn from the side deck count as cards in hand, but not as draws from the main deck.
+- **Treasure cards** are drawn from the side deck, which is counted on its own: they are no draws from the main deck, and do not change its odds. The odds take it that the Draw button picks at random from what is left there.
+- **Enchanted cards** still count as the card they were made from.
 - **The record is per deck list.** Changing the cards in your deck starts a new record. Fleeing or dying counts as a loss. A duel cut short by a disconnect or by logging out is not recorded.
 - **After a game patch** the tracker may need an update. `log.txt` shows what it could not find.
 - **Account risk:** this loads a DLL into the game and reads its memory, and importing a deck sends changes much faster than a person could click. KingsIsle may ban accounts for that, and it applies to every account you play while it is installed.

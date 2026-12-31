@@ -30,6 +30,10 @@ struct Spells
     virtual std::string card(const SpellInfo &spell, bool from_gear) = 0; // the whole card, or ""
 };
 
+// The pictures that would do for a spell's whole card, best first. The game draws cards from gear in blue
+// and treasure cards in gold; without a picture of that, the usual one has the same name, numbers and text.
+std::vector<std::string> card_names(const SpellInfo &spell, bool from_gear);
+
 // Spell names, costs, schools and card art, read from the game's own files.
 class Catalog : public Spells
 {

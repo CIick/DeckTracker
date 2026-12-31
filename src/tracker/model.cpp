@@ -1,20 +1,54 @@
 #include "model.h"
 
-DeckState::DeckState(const Cards &all)
+DeckState::DeckState(const Cards &all, const Cards &side_deck)
 {
     for (const auto &[card, copies] : all)
         if (copies > 0)
             contents[card] = copies;
+    for (const auto &[card, copies] : side_deck)
+        if (copies > 0)
+            side_contents[card] = copies;
 }
 
 void DeckState::see_hand(std::vector<HandCard> cards)
 {
+    for (const HandCard &card : hand)
+        if (!std::ranges::contains(cards, card.spell_id, &HandCard::spell_id))
+            gone.push_back(card);
     hand = std::move(cards);
     for (const HandCard &card : hand)
-        // An enchantment changes a card's template; the one it was drawn as is kept.
-        if (!card.from_side_deck && !taken.find(card.spell_id))
+    {
+        // An enchantment can change a card's template; the one it was drawn as is kept.
+        if (taken.find(card.spell_id) || side_taken.find(card.spell_id))
+            continue;
+        if (card.from_side_deck)
+            side_taken[card.spell_id] = card.card;
+        else if (!card.enchantment || !was_in_hand(card))
             taken[card.spell_id] = card.card;
+    }
 }
+
+// An enchanted card can also be a new one, in place of the card and the enchantment it was made from.
+// It is no draw, and takes over whatever is known about that card.
+bool DeckState::was_in_hand(const HandCard &card)
+{
+    auto from = std::ranges::find(gone.rbegin(), gone.rend(), card.card, &HandCard::card);
+    if (from == gone.rend() && !lists(card.card))
+        from = std::ranges::find_if(gone.rbegin(), gone.rend(), [&](const HandCard &old) { return old.card != card.enchantment; });
+    if (from == gone.rend())
+        return false;
+    for (auto *pile : {&taken, &side_taken})
+        if (const Template *drawn_as = pile->find(from->spell_id))
+        {
+            const Template kept = *drawn_as;
+            pile->remove(from->spell_id);
+            (*pile)[card.spell_id] = kept;
+        }
+    gone.erase(std::next(from).base());
+    return true;
+}
+
+void DeckState::round_over() { gone.clear(); }
 
 void DeckState::return_card(std::uint32_t spell_id) { taken.remove(spell_id); }
 
@@ -35,14 +69,14 @@ std::vector<Template> DeckState::drawn() const
     return result;
 }
 
-Ordered<Template, DeckState::Copies> DeckState::copies() const
+static Ordered<Template, DeckState::Copies> count(const Cards &contents, const Ordered<std::uint32_t, Template> &taken)
 {
-    Ordered<Template, Copies> result;
+    Ordered<Template, DeckState::Copies> result;
     for (const auto &[card, count] : contents)
         result[card] = {count, count};
     for (const auto &[id, card] : taken)
     {
-        Copies &copies = result[card];
+        DeckState::Copies &copies = result[card];
         if (copies.left > 0)
             --copies.left;
         else
@@ -50,6 +84,9 @@ Ordered<Template, DeckState::Copies> DeckState::copies() const
     }
     return result;
 }
+
+Ordered<Template, DeckState::Copies> DeckState::copies() const { return count(contents, taken); }
+Ordered<Template, DeckState::Copies> DeckState::side_copies() const { return count(side_contents, side_taken); }
 
 int DeckState::left() const
 {
