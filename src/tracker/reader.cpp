@@ -11,10 +11,11 @@ namespace at
 {
 constexpr Address id = 72, item_template = 88, parent = 208, behaviors = 224, children = 392; // ClientObject
 constexpr Address behavior_template = 88, behavior_name = 72, behavior_items = 120;           // behaviours
-constexpr Address left_out = 152;                                                             // deck behaviour
+constexpr Address left_out = 136, left_out_card = 28, left_out_copies = 32;                   // deck behaviour, and an entry
 constexpr Address template_id = 128, display_name = 168;                                      // WizGameObjectTemplate
-constexpr Address deck_card = 72, deck_copies = 80;                                           // SpellData
-constexpr Address duels = 8;                                                                  // ClientDuelManager
+constexpr Address deck_card = 72, deck_enchantment = 76, deck_copies = 80;                   // SpellData
+constexpr Address spells = 128, spell = 72;                                                   // spellbook, SpellIDTracker
+constexpr Address duels = 8, duel = 40;                                                       // ClientDuelManager, and an entry
 constexpr Address people = 80, resolver = 136, round = 192, phase = 196;                      // Duel
 constexpr Address owner = 112, team = 144, school = 148, pips = 152, health = 252, hand = 272, slot = 356; // CombatParticipant
 constexpr Address normal_pips = 80, power_pips = 81, shadow_pips = 89;                        // PipCount
@@ -110,6 +111,12 @@ Address Reader::behavior(Address object, std::string_view name) const
 
 // --- my deck
 
+std::pair<SideCard, int> Reader::treasure(Address entry) const
+{
+    return {{memory.get<Template>(entry + at::deck_card), memory.get<Template>(entry + at::deck_enchantment)},
+            memory.get<std::int32_t>(entry + at::deck_copies)};
+}
+
 EquippedDeck Reader::deck()
 {
     const auto [my_id, objects] = world();
@@ -128,32 +135,56 @@ EquippedDeck Reader::deck()
         if (!kind)
             continue;
         for (const auto &[card, copies] : catalog.item_cards(memory.get<Template>(kind + at::template_id)))
-            result.from_gear[card] += copies;
+            result.cards.gear[card] += copies;
         if (const Address found = behavior(item, "BasicDeckBehavior"))
         {
             if (const auto name = catalog.translate(memory.text(kind + at::display_name)); name && !name->empty())
                 result.name = *name;
             if (!deck)
+            {
                 deck = found;
+                result.id = memory.get<std::uint64_t>(item + at::id);
+            }
         }
     }
     if (!deck)
         return result;
+    // The side deck is in the same list: treasure cards, which include anything with an enchantment.
     for (const Address entry : memory.shared_list(deck + at::behavior_items))
-        if (entry)
-            result.chosen[memory.get<Template>(entry + at::deck_card)] += memory.get<std::int32_t>(entry + at::deck_copies);
-
-    // Cards from gear that I switched off: a count, then a card and a number of copies each
-    const std::string left_out = memory.text(deck + at::left_out);
-    for (std::size_t i = 2; i + 6 <= left_out.size(); i += 6)
     {
-        Template card;
-        std::uint16_t copies;
-        memcpy(&card, &left_out[i], sizeof(card));
-        memcpy(&copies, &left_out[i + 4], sizeof(copies));
-        if (int *count = result.from_gear.find(card))
-            *count = std::max(0, *count - copies);
+        if (!entry)
+            continue;
+        const auto [card, copies] = treasure(entry);
+        if (card.enchantment || catalog.spell(card.card).treasure)
+            result.cards.side[card] += copies;
+        else
+            result.cards.main[card.card] += copies;
     }
+
+    // Cards from gear that I switched off. The deck also has these as a string, but only as they were at login.
+    for (const Address entry : memory.map(deck + at::left_out))
+    {
+        const auto card = memory.get<Template>(entry + at::left_out_card);
+        const auto copies = memory.get<std::uint16_t>(entry + at::left_out_copies);
+        if (int *count = result.cards.gear.find(card))
+        {
+            const int off = std::min<int>(*count, copies);
+            *count -= off;
+            result.left_out[card] += off;
+        }
+    }
+
+    if (const Address book = behavior(*me, "BasicSpellbookBehavior"))
+        for (const Address entry : memory.shared_list(book + at::spells))
+            if (entry)
+                result.known.insert(memory.get<Template>(entry + at::spell));
+    if (const Address book = behavior(*me, "BasicTreasureBookBehavior"))
+        for (const Address entry : memory.shared_list(book + at::behavior_items))
+            if (entry)
+            {
+                const auto [card, copies] = treasure(entry);
+                result.owned[card] += copies;
+            }
     return result;
 }
 
@@ -179,8 +210,9 @@ std::optional<Snapshot> Reader::snapshot()
 {
     const auto [my_id, objects] = world();
     const Address manager = global(duels_at, "?? ?? ?? ?? ?? ?? ?? E8 ?? ?? ?? ?? 90 ?? ?? ?? ?? ?? ?? ?? 48 85 C9 74 ?? 0F 28 45", 3);
-    for (const Address duel : memory.map_values(manager + at::duels))
+    for (const Address entry : memory.map(manager + at::duels))
     {
+        const auto duel = memory.get<Address>(entry + at::duel);
         const auto people = memory.shared_vector(duel + at::people);
         const auto me = std::ranges::find_if(people, [&](Address person) { return memory.get<std::uint64_t>(person + at::owner) == my_id; });
         if (me == people.end())

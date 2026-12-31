@@ -4,7 +4,7 @@ A deck tracker in the style of Hearthstone Deck Tracker, drawn inside the Wizard
 
 - **Right:** your deck, one row per spell, with pip cost, name, card art, the chance that the next card drawn is that spell, and copies left. A row dims when no copies are left. Above it are the round number and your win-loss record with this deck; below it, cards in hand and cards left in the deck.
 - **Left:** the spells each opponent has cast so far, and how many times.
-- **Hover over a row** to see the whole card (only if you have pictures of them, see [Good to know](#good-to-know)). If the row stands for more than one version of a spell, such as a trained one and one from your wand, you see each of them.
+- **Hover over a row** to see its card. If the row stands for more than one version of a spell, such as a trained one and one from your wand, you see each of them.
 
 The classic design, which you start with:
 
@@ -16,13 +16,15 @@ The classic design, which you start with:
 
 It keeps clear of the game's own planning screen: your hand, the Pass, Draw and Flee buttons, the name plates and the globes. In a small or square window the wide designs become one column while you pick a card. When you point at your hand and it spreads out, the panels slide towards the edge until you move away. Lists that open when you point at the tracker, or hold Alt, can still cover your hand while they are open.
 
-It appears when a duel starts and hides when it ends. Clicks go through to the game, except on the button and page for choosing a design.
+It appears when a duel starts and hides when it ends. Clicks go through to the game, except on its own buttons and pages in the settings book.
+
+Outside a fight, it can also [share your deck as a code and import one](#share-and-import-decks).
 
 ## Choose a design
 
 There are 40 ways to show your deck, most of them made for decks with many different spells, where the classic list gets too small to read. They are drawn with the game's own art and font, read from your installed game.
 
-1. Press **Escape** in the game. On the settings page, click the **cards button** above Idle and Help. It opens a page in the book.
+1. Press **Escape** in the game. On the settings page, click the **cards button** in the middle, above Idle and Help. It opens a page in the book.
 2. The red arrows turn through the seven groups. Point at a design to see it on the right-hand page with your equipped deck, or the current one if you are in a duel.
 3. Click it to use it, then **OK**. The game's own tabs along the top work as always and close the page too.
 
@@ -31,6 +33,18 @@ There are 40 ways to show your deck, most of them made for decks with many diffe
 The choice is for every game window on this PC and is kept in `design.txt` in the [data folder](#your-files). Delete that file to go back to the classic design. The deck is hidden while the settings page is open, so that it does not cover the buttons.
 
 For a wide deck, try **G4** (every name left, under headings with your odds, in a slim panel), **A4** (every spell, two columns) or **G3** (odds only, with the full list when you point at it).
+
+## Share and import decks
+
+Press **Escape** and click the **arrow button**, next to the cards button. It is there only outside a fight, because the game does not let you change your deck during one.
+
+- **Copy** puts a code for your equipped deck in the clipboard. It holds the main deck, the side deck (treasure cards) and which of your gear's cards are switched on.
+- **Paste** (or Ctrl+V) reads a code from the clipboard and lists its cards. The ones you do not have are red.
+- **Import** empties your deck, side deck and item cards, and then puts in the code's cards. In our tests a whole deck took less than a second. Treasure cards you had in the side deck go back to your book; nothing is destroyed.
+
+![The page for importing a deck, with a pasted code](docs/import-page.jpg)
+
+Import changes the deck you have equipped, so equip the one you want to replace first. Cards you have not learned, do not own or have no gear for are left out. The game has the last word on the rest: if it turns some down, for example because your deck holds fewer, the page names them. To go back, the code of the deck you had before is in `log.txt` in the [data folder](#your-files).
 
 ## Install
 
@@ -55,8 +69,9 @@ The tracker keeps these in `%LOCALAPPDATA%\DeckTracker` (paste that into the add
 
 ## Check it yourself
 
-- **What it does to the game:** it draws on top of each frame, watches mouse clicks for its own buttons, and reads the game's memory and data files. It never writes to the game's memory or changes its code or files. It does not play cards, move your character, or read or ask for your password. The two things it hooks into belong to Windows: Direct3D, in `src/overlay/renderer.cpp`, and the window's messages, in `src/overlay/input.cpp`.
-- **What it sends:** nothing. There is no network code in it, and it starts no other programs.
+- **What it does to the game:** it draws on top of each frame, watches mouse clicks and Ctrl+V for its own pages, and reads the game's memory and data files. It never changes the game's code or files. It does not play cards, move your character, or read or ask for your password. The two things it hooks into belong to Windows: Direct3D, in `src/overlay/renderer.cpp`, and the window's messages, in `src/overlay/input.cpp`.
+- **What it sends:** nothing, until you click Import. Then it has the game send the same messages as its own deck page does when you add or remove a card, one for each copy, only faster. That is the only code that calls anything in the game: `src/tracker/sender.cpp`. The tracker has no network code of its own, talks to no other server, and starts no other programs.
+- **The clipboard** is read only when you paste on the import page, and written only when you click Copy.
 - **Where the downloads come from:** GitHub builds each release from the tagged commit with [this workflow](.github/workflows/build.yml); nobody uploads it by hand. With the [GitHub CLI](https://cli.github.com/) you can check that your copy is one of those builds:
 
   ```powershell
@@ -81,7 +96,7 @@ python -m pip install pytest
 python -m pytest
 ```
 
-The first tests the counting, the record, the message to the overlay and the reading of memory. The second runs the overlay script in every design with several kinds of deck.
+The first tests the counting, the record, deck codes and importing, the message to the overlay and the reading of memory. The second runs the overlay script in every design with several kinds of deck.
 
 `pwsh -File package.ps1` then makes the installer, `dist\DeckTrackerSetup.exe`, from `installer.iss`. It downloads a fixed version of [Inno Setup](https://jrsoftware.org/isinfo.php) into `build` for that. `pwsh -File tests/test_installer.ps1` tries the installer on a pretend game folder.
 
@@ -93,12 +108,12 @@ To make a release, push a tag such as `v1.0.0`.
 
 - **Every window is tracked.** Each Wizard101 window you open gets its own overlay. Characters with the same deck list share a record.
 - **Counts start from your equipped deck** plus the cards your gear adds, minus every card seen in your hand. If you log back in to the middle of a duel, cards you already played are not known, so the count is too high for that duel. Spells opponents cast before then are missing too.
-- **Whole cards on hover** are pictures you supply: `cards\<spell number>.png` in the data folder. The program that drew ours is not public. Without them everything else works.
+- **Cards on hover** show the name, cost, school, art and type. For the full card with its text you can supply your own pictures, as `cards\<spell number>.png` in the data folder. The program that drew ours is not public.
 - **Hovered cards show the spell's own numbers**, without your gear's boosts or an enchantment.
 - **Treasure cards** drawn from the side deck count as cards in hand, but not as draws from the main deck.
 - **The record is per deck list.** Changing the cards in your deck starts a new record. Fleeing or dying counts as a loss. A duel cut short by a disconnect or by logging out is not recorded.
 - **After a game patch** the tracker may need an update. `log.txt` shows what it could not find.
-- **Account risk:** this loads a DLL into the game and reads its memory. KingsIsle may ban accounts for that, and it applies to every account you play while it is installed.
+- **Account risk:** this loads a DLL into the game and reads its memory, and importing a deck sends changes much faster than a person could click. KingsIsle may ban accounts for that, and it applies to every account you play while it is installed.
 
 ## How it fits together
 
@@ -111,6 +126,8 @@ To make a release, push a tag such as `v1.0.0`.
 | `src/tracker/model.cpp` | Deck counts, draw chances, opponents' casts, who won |
 | `src/tracker/catalog.cpp`, `archive.cpp` | Spell names, costs and art from the game's own files |
 | `src/tracker/book.cpp`, `picture.cpp` | Makes the panels and the design page out of the game's own art and fonts, in memory |
+| `src/tracker/deck_code.cpp`, `desk.cpp` | Deck codes, and the page for importing one |
+| `src/tracker/sender.cpp` | Has the game add and remove cards for an import |
 | `src/tracker/record.cpp` | Win-loss record |
 | `src/tracker/tracker.cpp`, `view.cpp` | Ties it together, and turns the duel into the text message the script draws |
 

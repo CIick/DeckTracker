@@ -1,8 +1,8 @@
-The deck tracker shows your deck, your draw chances and what your opponents have cast, inside the Wizard101 window.
+The deck tracker shows your deck, your draw chances and what your opponents have cast, inside the Wizard101 window. It can also share your deck as a code and import one.
 
 Before you install:
 
-- It loads into the game and reads the game's memory. KingsIsle may ban accounts for that, and it applies to every account you play while it is installed.
+- It loads into the game, reads the game's memory, and changes your deck when you import one. KingsIsle may ban accounts for that, and it applies to every account you play while it is installed.
 
 - It is a fan project, not made or approved by KingsIsle.
 

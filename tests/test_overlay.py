@@ -115,7 +115,8 @@ def test_a_wide_deck_is_readable_without_the_mouse(tmp_path, design):
     assert len(sizes) >= 55 and min(sizes) >= 12
 
 
-BUTTON, OK, NEXT = "390 484", "220 560", "300 520"
+BUTTON, IMPORT_BUTTON, OK, NEXT = "390 484", "415 484", "220 560", "300 520"  # BUTTON is alone during a duel
+RESTING = ["book/button_rest.png", "book/import_rest.png"]
 FONTS = [("font", name, 43, " ".join(["1,20,1"] * 95)) for name in ("fancy", "normal")]
 PAGE = [SETTINGS, *FONTS]
 
@@ -139,7 +140,7 @@ def test_the_page_opens_picks_and_closes(tmp_path):
     # closed: only the button, and only the button takes clicks
     assert [c[0] for c in closed] == ["clicks", "image"] and closed[1][-1] == "book/button_rest.png"
     x, y, w, h = map(float, closed[0][1:])
-    assert w < 50 and x < 390 < x + w and y < 484 < y + h and y + h <= 510  # above the game's own buttons
+    assert w < 50 and x + w / 2 == 390 and y < 484 < y + h and y + h <= 510  # above the game's own buttons
     # open: the first group is listed beside a preview, and the page under it cannot be pressed
     assert "DeckTracker" in written(opened) and "Showeverything" in written(opened)
     assert "Twofullcolumns" in written(opened) and "My Deck" in texts(opened)
@@ -200,7 +201,82 @@ def test_a_word_that_is_no_design_means_the_classic_one(tmp_path):
 def test_outside_a_duel_there_is_only_the_settings_button(tmp_path):
     assert frames(tmp_path, message(12, extra=[("idle",)]), ["800 600 700 100 0 A1"]) == [[]]
     (button,) = frames(tmp_path, message(12, extra=[("idle",), SETTINGS]), ["800 600 -1 -1 0 A1"])
-    assert art(button) == {"button_rest"}
+    assert [c[-1] for c in button if c[0] == "image"] == RESTING
+    (x1, _, w1, _), (x2, _, w2, _) = [list(map(float, c[1:])) for c in button if c[0] == "clicks"]
+    assert x1 + w1 < x2 and (x1 + x2 + w2) / 2 == 390  # side by side, around the middle
+
+
+MINE, PASTED = "Wiz1" + "Mine" * 12, "Wiz1" + "Abcd" * 150
+
+
+def slots(count, part="main", have=2):
+    return [("slot", part, i % 12, f"{WORDS[i % 8]} {ENDS[i // 8 % 8]}", ["Storm", "Myth", "Odd"][i % 3], 2, have,
+             "cards/1.png" if i % 5 else "", KINDS[i % 8], "icons/a.png") for i in range(count)]
+
+
+def test_three_buttons_would_have_the_middle_one_in_the_centre(tmp_path, monkeypatch):
+    script = SCRIPT.read_text(encoding="utf-8")
+    third = ', { id = "design", art = "button", name = "Third" } }\nlocal BUTTONS'
+    changed = tmp_path / "three.luau"
+    changed.write_text(re.sub(r" }\nlocal BUTTONS", lambda _: third, script, count=1), encoding="utf-8")
+    monkeypatch.setitem(globals(), "SCRIPT", changed)
+    (calls,) = frames(tmp_path, message(12, extra=[*PAGE, ("idle",)]), ["800 600 -1 -1 0 A1"])
+    assert [float(c[1]) + float(c[3]) / 2 for c in calls if c[0] == "clicks"] == [340, 390, 440]
+
+
+def test_the_import_page_copies_pastes_and_imports(tmp_path):
+    idle = "800 600 -1 -1 0 -"
+    mine = [*PAGE, ("idle",), ("code", MINE, "Starter Deck"), *slots(5)]
+    opened, copied, pasted, early, shut = frames(tmp_path, message(12, extra=mine), [
+        f"{idle} {IMPORT_BUTTON}", f"{idle} 287 228", f"{idle} 155 228", f"{idle} 220 524", f"{idle} {OK}"])
+    assert "ImportDeck" in written(opened) and MINE[:20] in written(opened) and "StarterDeck" in written(opened)
+    assert [c[1:] for c in opened if c[0] == "clicks"] == [["0.00", "86.00", "727.00", "514.00"]]
+    assert [c for c in copied if c[0] == "copy"] == [["copy", MINE]] and "Copied." in written(copied)
+    assert ["paste"] in pasted and ["import"] not in early  # nothing to import yet
+    assert [c[-1] for c in shut if c[0] == "image"] == RESTING
+
+    ready = [*mine[:-5], ("desk", "ready", ""), ("pasted", PASTED), *slots(3), *slots(2, "side", have=0), *slots(1, "gear")]
+    _, imported = frames(tmp_path, message(12, extra=ready), [f"{idle} {IMPORT_BUTTON}", f"{idle} 220 524"])
+    assert ["import"] in imported
+    assert {"Deck  6", "Side Deck  0/4", "Item Cards  2", "0/2", "x2"} <= set(texts(imported))
+
+    busy = [("desk", "busy", "Importing...") if line[0] == "desk" else line for line in ready]
+    _, refused = frames(tmp_path, message(12, extra=busy), [f"{idle} {IMPORT_BUTTON}", f"{idle} 220 524"])
+    assert ["import"] not in refused
+
+
+def test_there_is_no_importing_during_a_duel(tmp_path):
+    fighting = [*PAGE, ("code", MINE, "Starter Deck"), ("desk", "ready", ""), ("pasted", PASTED), *slots(3)]
+    lines = [f"800 600 -1 -1 0 A1 {x} 484" for x in (440, 415)] + ["800 600 -1 -1 0 - 220 524"]
+    for calls in frames(tmp_path, message(12, extra=fighting), lines):
+        assert not any("import" in c[-1] or c == ["import"] for c in calls) and "Import" not in written(calls)
+
+
+@pytest.mark.parametrize("count", [0, 1, 23, 24, 25, 64, 120])
+@pytest.mark.parametrize("books", [True, False])
+def test_every_deck_fits_on_the_import_page(tmp_path, monkeypatch, count, books):
+    if not books:
+        monkeypatch.setenv("NO_BOOK", "1")
+    extra = [*PAGE, ("idle",), ("pasted", PASTED), ("desk", "partly", "The game did not accept " + ", ".join(["1 Fire Cat"] * 5) + "."),
+             *slots(count), *slots(count // 4, "side"), *slots(count // 8, "gear")]
+    lines = [f"800 600 -1 -1 0 A1 {IMPORT_BUTTON}"] + [f"800 600 450 {y} 0 -" for y in range(130, 580, 15)]
+    for calls in frames(tmp_path, message(12, extra=extra), lines):
+        for call in calls:
+            if call[0] in ("rect", "image"):
+                x, y, w, h = map(float, call[1:5])
+                assert x >= 0 and y >= -2 and x + w <= 728 and y + h <= 600, call
+    # every card is named
+    assert sum(t.endswith("x2") for t in texts(calls)) == count + count // 4 + count // 8
+
+
+def test_a_spell_without_a_picture_still_shows_a_card(tmp_path):
+    calls = frames(tmp_path, message(30), ["800 600 740 97 0 A1", "800 600 740 109 0 A1"])
+    with_picture = [any(c[-1] == "cards/1.png" for c in part) for part in calls]
+    plain = [any("blank" in c[-1] for c in part) for part in calls]
+    assert sorted(with_picture) == [False, True] and plain == [not shown for shown in with_picture]
+    foe = [*message(4, foes=0).split("\n"), "foe\tMalistaire", "cast\t7\tHeqet\tStorm\tart/a.png\t1\t\tDamage\ticons/a.png"]
+    (calls,) = frames(tmp_path, "\n".join(foe), ["800 600 60 97 0 A1"])
+    assert {"blank_Storm", "emblem_Storm", "job_Attacks"} <= art(calls) and texts(calls).count("Heqet") == 2
 
 
 # The game's planning screen, measured in an 800 by 600 window. It keeps its size in proportion to the height

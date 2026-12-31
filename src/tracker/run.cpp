@@ -1,16 +1,37 @@
 #include <Windows.h>
 
 #include <chrono>
+#include <memory>
 
 #include "../overlay/feed.h"
+#include "../overlay/input.h"
 #include "../overlay/log.h"
 #include "book.h"
 #include "reader.h"
+#include "sender.h"
 #include "tracker.h"
 
 constexpr DWORD POLL_MS = 100;
 // Until a character is in the world, each try is a search through memory.
 constexpr DWORD WAITING_MS = 2000;
+constexpr DWORD IMPORTING_MS = 15;
+
+// Has the game change my deck, on the thread its own deck page runs on.
+static bool change_deck(std::uint64_t deck, const std::vector<DeckChange> &changes)
+{
+    static std::shared_ptr<const Sender> sender;
+    try
+    {
+        if (!sender)
+            sender = std::make_shared<const Sender>(Memory(GetCurrentProcess()));
+    }
+    catch (const ReadError &error)
+    {
+        log_line(std::string("cannot change decks: ") + error.what());
+        return false;
+    }
+    return on_game_thread([deck, changes] { sender->send(deck, changes); });
+}
 
 void run_tracker()
 {
@@ -44,7 +65,7 @@ void run_tracker()
     Tracker tracker(reader, *catalog, record, fonts,
                     {.show = set_message, .say = log_line, .clock = [] {
                          return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-                     }});
+                     }, .send = change_deck});
     log_line("tracker ready");
     std::string last_problem;
     while (true)
@@ -58,6 +79,10 @@ void run_tracker()
             if (error.what() != last_problem)
                 log_line("tracker: " + (last_problem = error.what()));
         }
-        Sleep(reader.in_world() ? POLL_MS : WAITING_MS);
+        const auto request = wait_for_request(tracker.importing() ? IMPORTING_MS : reader.in_world() ? POLL_MS : WAITING_MS);
+        if (request && request->kind == Request::Kind::paste)
+            tracker.paste(request->text);
+        else if (request)
+            tracker.import_deck();
     }
 }

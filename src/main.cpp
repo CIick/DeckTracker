@@ -3,7 +3,8 @@
 //
 // Hooked here: Direct3D presenting a frame, and the window's messages, for
 // clicks on the overlay's own settings (see overlay/input.h). No game code is
-// changed, and the game's memory is only read. The idea of a DLL with a Luau
+// changed. The game's memory is only read, and its own functions are called
+// only to import a deck (see tracker/sender.h). The idea of a DLL with a Luau
 // script inside comes from Midas (github.com/MidasModLoader/Midas).
 #include <Windows.h>
 

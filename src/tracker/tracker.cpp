@@ -85,13 +85,16 @@ void Tracker::show_preview(double now)
 {
     if (!game.in_world())
         return outside.show(HIDE);
-    if (now - preview_at >= PREVIEW_SECONDS)
+    if (now - preview_at >= PREVIEW_SECONDS || desk.busy())
     {
         preview_at = now;
         if (auto deck = equipped())
             preview = std::move(deck);
         else if (!playing)
+        {
             preview.reset(); // that character has left
+            desk.forget();
+        }
     }
     show(preview ? *preview : DuelState{.deck_name = "No deck"});
 }
@@ -103,6 +106,7 @@ void Tracker::show(const DuelState &state)
         message += std::string("\n") + IDLE;
     for (const std::string &line : places)
         message += "\n" + line;
+    message += desk.lines();
     for (const std::string &line : fonts)
         message += "\n" + line;
     outside.show(message);
@@ -119,14 +123,18 @@ std::optional<DuelState> Tracker::equipped()
     {
         return std::nullopt;
     }
-    Cards all = deck.chosen;
-    DuelState result{.deck_id = deck_id(deck.chosen), .deck_name = deck.name, .round = 1};
-    for (const auto &[card, copies] : deck.from_gear)
+    // Records are kept by everything in the deck. The side deck is not shown, or drawn from with the rest.
+    Cards all = deck.cards.main, listed = deck.cards.main;
+    for (const auto &[card, copies] : deck.cards.side)
+        listed[card.card] += copies;
+    DuelState result{.deck_id = deck_id(listed), .deck_name = deck.name, .round = 1};
+    for (const auto &[card, copies] : deck.cards.gear)
     {
         all[card] += copies;
-        if (!deck.chosen.find(card))
+        if (!deck.cards.main.find(card))
             result.gear.insert(card);
     }
+    desk.see(std::move(deck), outside.clock());
     result.deck = DeckState(all);
     return result;
 }

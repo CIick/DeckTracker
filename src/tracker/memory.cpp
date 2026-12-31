@@ -65,15 +65,14 @@ std::vector<Address> Memory::shared_list(Address at) const
     return result;
 }
 
-std::vector<Address> Memory::map_values(Address at) const
+std::vector<Address> Memory::map(Address at) const
 {
     struct Node
     {
         Address left, parent, right;
-        std::uint8_t colour, is_nil;
-        Address key, value;
+        std::uint8_t colour, is_nil; // then the item, where its type allows
     };
-    static_assert(offsetof(Node, is_nil) == 0x19 && offsetof(Node, value) == 0x28);
+    static_assert(offsetof(Node, is_nil) == 0x19);
     std::vector<Address> result;
     const auto head = get<Address>(at);
     std::vector<Address> waiting{get<Address>(head + 8)};
@@ -88,7 +87,7 @@ std::vector<Address> Memory::map_values(Address at) const
             continue;
         if (result.size() > 1000)
             throw ReadError("a map is too large");
-        result.push_back(node.value);
+        result.push_back(next);
         waiting.push_back(node.right);
         waiting.push_back(node.left);
     }

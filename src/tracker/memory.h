@@ -35,7 +35,7 @@ public:
     std::vector<Address> shared_vector(Address at) const;  // std::vector<shared_ptr>
     std::vector<Address> shared_list(Address at) const;    // std::list<shared_ptr>
     std::vector<Address> list(Address at) const;           // std::list, where each item is
-    std::vector<Address> map_values(Address at) const;     // std::map with pointers as values
+    std::vector<Address> map(Address at) const;            // std::map, where each item is, in no order
 
     // Every place in the game's code that looks like this, such as "48 8B ?? E8".
     std::vector<Address> find_code(std::string_view pattern) const;

@@ -42,11 +42,14 @@ add_library(tracker STATIC
     src/tracker/archive.cpp
     src/tracker/book.cpp
     src/tracker/catalog.cpp
+    src/tracker/deck_code.cpp
+    src/tracker/desk.cpp
     src/tracker/memory.cpp
     src/tracker/model.cpp
     src/tracker/picture.cpp
     src/tracker/reader.cpp
     src/tracker/record.cpp
+    src/tracker/sender.cpp
     src/tracker/shelf.cpp
     src/tracker/tracker.cpp
     src/tracker/view.cpp)
@@ -58,7 +61,7 @@ target_compile_options(tracker PRIVATE /W4)
 add_library(DeckTracker SHARED
     src/main.cpp
     src/msimg32.def
-    src/deck_tracker.rc
+    ${CMAKE_CURRENT_BINARY_DIR}/deck_tracker.rc
     src/overlay/feed.cpp
     src/overlay/input.cpp
     src/overlay/renderer.cpp
@@ -69,11 +72,13 @@ add_library(DeckTracker SHARED
     ${imgui_SOURCE_DIR}/imgui_tables.cpp
     ${imgui_SOURCE_DIR}/imgui_widgets.cpp
     ${imgui_SOURCE_DIR}/backends/imgui_impl_dx9.cpp)
-set_source_files_properties(src/deck_tracker.rc PROPERTIES
-    OBJECT_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/overlay/deck_tracker.luau)
+# Visual Studio does not notice when only the script inside the resources has changed, so they are copied then.
+add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/deck_tracker.rc
+    COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/src/deck_tracker.rc ${CMAKE_CURRENT_BINARY_DIR}/deck_tracker.rc
+    DEPENDS src/deck_tracker.rc src/overlay/deck_tracker.luau)
 # A Windows library the game imports; it takes the copy in its own folder first.
 set_target_properties(DeckTracker PROPERTIES OUTPUT_NAME "msimg32")
-target_include_directories(DeckTracker PRIVATE ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends
+target_include_directories(DeckTracker PRIVATE src ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends
     ${minhook_SOURCE_DIR}/include)
 target_link_libraries(DeckTracker PRIVATE tracker minhook Luau.Compiler Luau.VM d3d9)
 

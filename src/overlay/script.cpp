@@ -116,6 +116,30 @@ static int get_click(lua_State *L) // -> x, y, or nothing
     return 2;
 }
 
+static int paste_code(lua_State *) // the clipboard, to the tracker
+{
+    add_request({Request::Kind::paste, clipboard_text()});
+    return 0;
+}
+
+static int import_deck(lua_State *)
+{
+    add_request({Request::Kind::import_deck, {}});
+    return 0;
+}
+
+static int copy_to_clipboard(lua_State *L) // text -> copied?
+{
+    lua_pushboolean(L, copy_text(luaL_checkstring(L, 1)));
+    return 1;
+}
+
+static int is_paste_pressed(lua_State *L)
+{
+    lua_pushboolean(L, paste_pressed());
+    return 1;
+}
+
 static int is_alt_held(lua_State *L)
 {
     lua_pushboolean(L, alt_held());
@@ -194,6 +218,10 @@ static void load_script(std::string_view source)
     global("takeClicks", take_clicks_in);
     global("getClick", get_click);
     global("isAltHeld", is_alt_held);
+    global("isPastePressed", is_paste_pressed);
+    global("pasteCode", paste_code);
+    global("importDeck", import_deck);
+    global("copyText", copy_to_clipboard);
     global("getDesign", get_design);
     global("setDesign", set_design);
     global("report", report);

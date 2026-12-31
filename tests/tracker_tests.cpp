@@ -20,6 +20,7 @@
 
 #include "../src/tracker/book.h"
 #include "../src/tracker/catalog.h"
+#include "../src/tracker/desk.h"
 #include "../src/tracker/reader.h"
 #include "../src/tracker/shelf.h"
 #include "../src/tracker/tracker.h"
@@ -317,7 +318,7 @@ TEST(the_message_merges_lookalikes_and_lists_opponents)
     CHECK(lines[6] == "card\t1\tFire Cat\tFire\tx.png\t10\t11\t62\t1.png|4g.png\tDamage\ticon.png");
     CHECK(lines[8] == "drawn\t2"); // the second row, Fire Cat
     CHECK(lines[9] == "foe\tLost Soul");
-    CHECK(lines[10] == "cast\t1\tPixie\tFire\tx.png\t1\t");
+    CHECK(lines[10] == "cast\t1\tPixie\tFire\tx.png\t1\t\tDamage\ticon.png");
     CHECK(lines.size() == 11);
 }
 
@@ -329,11 +330,12 @@ struct FakeGame : Source
     std::function<bool()> world = [] { return true; };
     std::function<std::optional<Box>(Path)> where = [](Path) { return std::nullopt; };
     Cards chosen = cards({{CAT, 3}}), from_gear = cards({{WAND, 1}});
+    SideCards side;
     bool found = true;
 
     bool in_world() const override { return found; }
     std::optional<Snapshot> snapshot() override { return next(); }
-    EquippedDeck deck() override { return {"Deck", chosen, from_gear}; }
+    EquippedDeck deck() override { return {"Deck", {chosen, side, from_gear}}; }
     bool exists(Path) override { return world(); }
     std::optional<Box> box(Path path) override { return where(path); }
 };
@@ -433,12 +435,225 @@ TEST(outside_a_duel_my_deck_is_ready_for_the_settings_page)
     CHECK(loop.step() == Tracker::HIDE); // nobody is in the world yet
     loop.game.found = true;
     const std::string shown = loop.step();
-    CHECK(shown.contains("count\t0\t4\t4") && shown.ends_with("\nidle\n" + font));
+    CHECK(shown.contains("count\t0\t4\t4") && shown.contains("\nidle\n") && shown.ends_with("\n" + font));
     CHECK(loop.step() == shown);
     loop.game.chosen = cards({{CAT, 5}});
     CHECK(loop.step(1).contains("count\t0\t6\t6")); // I changed it
     loop.game.next = [] { return snap(Phase::planning, {ME, SOUL}, {{1, CAT}}); };
     CHECK(!loop.step().contains("\nidle") && loop.shows(font));
+}
+
+TEST(the_side_deck_is_not_counted_but_is_part_of_the_record)
+{
+    Loop loop;
+    loop.game.side[{BLADE, 0}] = 2;
+    CHECK(loop.step().contains("count\t0\t4\t4"));
+    loop.record.add(DuelState{.deck_id = "1x3,2x2"}, true);
+    CHECK(loop.step(1).contains("deck\tDeck\t1\t0"));
+}
+
+// --- deck codes and importing
+
+static DeckList sample()
+{
+    DeckList deck{.main = cards({{1953709011, 3}, {CAT, 1}}), .gear = cards({{WAND, 200}})};
+    deck.side[{BLADE, 0}] = 2;
+    deck.side[{BLADE, 4'000'000'000}] = 1;
+    return deck;
+}
+
+template <typename Do> static std::string refusal(Do action)
+{
+    try
+    {
+        action();
+    }
+    catch (const std::invalid_argument &error)
+    {
+        return error.what();
+    }
+    return "";
+}
+
+TEST(a_deck_code_gives_back_the_deck)
+{
+    const std::string code = to_code(sample());
+    CHECK(code.starts_with("Wiz1") && code.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/") == code.npos);
+    CHECK(from_code(code).same(sample()));
+    CHECK(from_code("My storm deck:\r\n" + code + "\r\nhave fun").same(sample()));
+    CHECK(from_code("`" + code + "`").same(sample()));
+    CHECK(from_code(code.substr(0, 20) + "\n  " + code.substr(20) + "\n").same(sample()));
+    // Codes that people have shared must keep working: this one is never to change.
+    DeckList fixed{.main = cards({{103007158, 3}}), .gear = cards({{74836240, 1}})};
+    fixed.side[{1145078295, 0}] = 2;
+    CHECK(to_code(fixed) == "Wiz1AbbDIwYDAReCQEQAAgEQ6XUEASQhj+I");
+}
+
+TEST(a_damaged_deck_code_is_refused)
+{
+    const std::string code = to_code(sample());
+    for (std::size_t i = 0; i < code.size(); ++i)
+    {
+        std::string wrong = code;
+        wrong[i] = wrong[i] == 'A' ? 'B' : 'A';
+        if (i + 1 < code.size()) // the last letter can have bits to spare
+            CHECK(!refusal([&] { from_code(wrong); }).empty());
+        CHECK(!refusal([&] { from_code(code.substr(0, i)); }).empty());
+    }
+    CHECK(refusal([] { from_code("AAECAf0EAA=="); }) == "That is not a deck code. They start with Wiz1.");
+    CHECK(refusal([] { from_code(""); }) == refusal([] { from_code("hello"); }));
+    CHECK(refusal([] { from_code(to_code({})); }) == "This deck code is for an empty deck.");
+    CHECK(!refusal([] { from_code(to_code({.main = cards({{CAT, 501}})})); }).empty());
+}
+
+static EquippedDeck my_deck()
+{
+    EquippedDeck mine{.name = "Deck", .cards = {.main = cards({{CAT, 2}}), .gear = cards({{WAND, 1}})}, .left_out = cards({{WAND, 2}}),
+                      .id = 77, .known = {CAT, PIXIE}};
+    mine.cards.side[{BLADE, 0}] = 1;
+    mine.owned[{BLADE, 0}] = 1;
+    return mine;
+}
+
+TEST(importing_empties_all_three_parts_first)
+{
+    using Kind = DeckChange::Kind;
+    DeckList wanted{.main = cards({{PIXIE, 1}, {CAT, 1}}), .gear = cards({{WAND, 2}})};
+    wanted.side[{BLADE, 0}] = 2;
+    const EquippedDeck mine = my_deck();
+    CHECK(possible(mine, wanted).same(wanted));
+    CHECK((import_plan(mine, wanted) == std::vector<DeckChange>{
+        {Kind::remove, {CAT}}, {Kind::remove, {CAT}}, {Kind::remove_side, {BLADE}}, {Kind::switch_off, {WAND}},
+        {Kind::add, {PIXIE}}, {Kind::add, {CAT}}, {Kind::add_side, {BLADE}}, {Kind::add_side, {BLADE}},
+        {Kind::switch_on, {WAND}}, {Kind::switch_on, {WAND}}}));
+
+    // Cards I do not have are never asked for.
+    wanted.main[BLADE] = 3;
+    wanted.side[{BLADE, 0}] = 9;
+    wanted.side[{BLADE, PIXIE}] = 1;
+    wanted.gear[WAND] = 9;
+    wanted.gear[CAT] = 1;
+    const DeckList mine_of_it = possible(mine, wanted);
+    CHECK((mine_of_it.main == cards({{PIXIE, 1}, {CAT, 1}}) && mine_of_it.gear == cards({{WAND, 3}})));
+    CHECK(mine_of_it.side.size() == 1 && *mine_of_it.side.find({BLADE, 0}) == 2);
+}
+
+// A server that takes the changes one by one, and turns down what does not fit
+struct FakeServer
+{
+    FakeSpells spells;
+    EquippedDeck mine = my_deck();
+    std::vector<DeckChange> waiting;
+    std::vector<std::string> said;
+    std::uint64_t deck = 0;
+    int room = 99, sends = 0;
+    bool works = true;
+    Desk desk{spells,
+              [this](std::uint64_t id, const std::vector<DeckChange> &changes) {
+                  if (works)
+                      deck = id, waiting = changes, ++sends;
+                  return works;
+              },
+              [this](const std::string &text) { said.push_back(text); }};
+
+    void answer(std::size_t count)
+    {
+        using Kind = DeckChange::Kind;
+        for (; count && !waiting.empty(); --count, waiting.erase(waiting.begin()))
+        {
+            const auto [kind, card] = waiting[0];
+            const auto move = [](auto &from, auto &to, const auto &key) {
+                if (int *copies = from.find(key); copies && *copies)
+                    --*copies, ++to[key];
+            };
+            if (kind == Kind::remove && !--mine.cards.main[card.card])
+                mine.cards.main.remove(card.card);
+            else if (kind == Kind::add && mine.cards.size() < room)
+                ++mine.cards.main[card.card];
+            else if (kind == Kind::remove_side)
+                move(mine.cards.side, mine.owned, card);
+            else if (kind == Kind::add_side)
+                move(mine.owned, mine.cards.side, card);
+            else if (kind == Kind::switch_off)
+                move(mine.cards.gear, mine.left_out, card.card);
+            else if (kind == Kind::switch_on)
+                move(mine.left_out, mine.cards.gear, card.card);
+        }
+    }
+    bool shows(const std::string &part) const { return desk.lines().contains(part); }
+};
+
+TEST(a_deck_is_imported_and_checked)
+{
+    FakeServer server;
+    Desk &desk = server.desk;
+    DeckList wanted{.main = cards({{PIXIE, 3}}), .gear = cards({{WAND, 2}})};
+    wanted.side[{BLADE, 0}] = 2;
+    desk.see(server.mine, 1);
+    CHECK(server.shows("\ncode\t" + to_code(server.mine.cards) + "\tDeck") && server.shows("\nslot\tgear\t1\t4\t\t1\t1\t"));
+    desk.import(false, 1);
+    CHECK(!server.sends); // nothing was pasted
+    desk.paste("nonsense");
+    CHECK(server.shows("\ndesk\tbad\t") && !server.shows("\npasted"));
+    desk.paste(to_code(wanted));
+    CHECK(server.shows("\ndesk\tready\t") && server.shows("\nslot\tside\t1\t2\t\t2\t2\t"));
+    desk.import(true, 1);
+    CHECK(!server.sends && server.shows("during a duel"));
+    desk.import(false, 1);
+    CHECK(server.sends == 1 && server.deck == 77 && desk.busy() && server.waiting.size() == 11);
+    CHECK(server.said[0].ends_with(to_code(server.mine.cards))); // the way back
+    desk.import(false, 1);
+    CHECK(server.sends == 1); // one at a time
+    server.answer(6);
+    desk.see(server.mine, 1.1);
+    CHECK(desk.busy());
+    server.answer(99);
+    desk.see(server.mine, 1.4);
+    CHECK(desk.busy());
+    desk.see(server.mine, 1.7);
+    CHECK(!desk.busy() && server.mine.cards.same(wanted) && server.shows("\ndesk\tdone\tImported 7 cards in 0.4 seconds."));
+    desk.import(false, 2);
+    CHECK(server.sends == 1 && server.shows("already like this"));
+    desk.forget();
+    CHECK(desk.lines().empty());
+}
+
+TEST(an_import_says_what_is_missing)
+{
+    FakeServer server;
+    Desk &desk = server.desk;
+    server.mine.id = 0;
+    desk.see(server.mine, 1);
+    desk.paste(to_code({.main = cards({{BLADE, 3}})}));
+    desk.import(false, 1);
+    CHECK(server.shows("no deck equipped"));
+    server.mine.id = 77;
+    desk.see(server.mine, 1);
+    desk.import(false, 1);
+    CHECK(!server.sends && server.shows("You have none of these cards"));
+    desk.paste(to_code({.main = cards({{PIXIE, 3}, {BLADE, 3}})}));
+    CHECK(server.shows("\nslot\tmain\t1\t2\t\t3\t0\t"));
+    desk.import(false, 1);
+    server.answer(99);
+    desk.see(server.mine, 1.2);
+    desk.see(server.mine, 1.5);
+    CHECK(server.shows("\ndesk\tpartly\tImported 3 of 6 cards in 0.2 seconds."));
+
+    // The deck is too small for the rest.
+    server.room = 2;
+    desk.paste(to_code({.main = cards({{CAT, 4}})}));
+    desk.import(false, 2);
+    server.answer(99);
+    desk.see(server.mine, 2.2);
+    desk.see(server.mine, 5);
+    CHECK(desk.busy());
+    desk.see(server.mine, 5.3);
+    CHECK(!desk.busy() && server.shows("The game did not accept 2 1."));
+
+    server.works = false; // after a patch
+    desk.paste(to_code({.main = cards({{PIXIE, 1}})}));
+    desk.import(false, 6);
+    CHECK(!desk.busy() && server.shows("not supported yet"));
 }
 
 TEST(logging_out_hides_a_duel_though_the_game_keeps_it_in_memory)
@@ -536,6 +751,20 @@ TEST(the_games_containers_are_read)
 }
 
 // --- pictures
+
+TEST(a_map_in_the_game_is_read)
+{
+    std::map<std::uint32_t, std::uint16_t> left_out;
+    const Memory memory(GetCurrentProcess());
+    const auto at = [&] { return memory.map(reinterpret_cast<Address>(&left_out)); };
+    CHECK(at().empty());
+    for (int i = 1; i <= 40; ++i)
+        left_out[i * 7919 % 101] = static_cast<std::uint16_t>(i);
+    std::map<std::uint32_t, std::uint16_t> found;
+    for (const Address entry : at())
+        found[memory.get<std::uint32_t>(entry + 28)] = memory.get<std::uint16_t>(entry + 32);
+    CHECK(found == left_out);
+}
 
 TEST(resizing_keeps_plain_colours_and_edges)
 {

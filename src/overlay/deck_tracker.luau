@@ -8,7 +8,9 @@
 -- getSettings() is where the menu of the game's settings page is, x, y, w, h in fractions of the frame,
 -- or nothing when that page is closed.
 -- takeClicks(x, y, w, h, pass?) keeps left clicks there from the game for this frame, or with pass only
--- tells of them; getClick() returns the x, y of one. getDesign() and setDesign(id) are the word in design.txt. isAltHeld().
+-- tells of them; getClick() returns the x, y of one. pasteCode() hands the clipboard to the tracker as a deck code,
+-- importDeck() has it make my deck like that, copyText(text) fills the clipboard. isPastePressed() is for Ctrl+V.
+-- getDesign() and setDesign(id) are the word in design.txt. isAltHeld().
 -- report(text) adds a line to log.txt.
 --
 -- There are 40 designs for showing the deck, made with add(...) below. The page that
@@ -112,7 +114,7 @@ end
 local fontLines = {} -- they never change, so each is read once
 
 local function parse(message)
-	local state = { cards = {}, foes = {}, drawn = {}, fonts = {}, pips = 0, power = 0, shadow = 0, planning = true }
+	local state = { cards = {}, foes = {}, slots = {}, drawn = {}, fonts = {}, pips = 0, power = 0, shadow = 0, planning = true }
 	for _, line in string.split(message, "\n") do
 		local f = string.split(line, "\t")
 		local kind = f[1]
@@ -141,7 +143,8 @@ local function parse(message)
 			table.insert(state.foes, { name = f[2], casts = {} })
 		elseif kind == "cast" then
 			table.insert(state.foes[#state.foes].casts,
-				{ cost = f[2], name = f[3], school = f[4], art = f[5], left = tonumber(f[6]), pictures = split(f[7]) })
+				{ cost = f[2], name = f[3], school = f[4], art = f[5], left = tonumber(f[6]), pictures = split(f[7]),
+					kind = f[8], icon = f[9] })
 		elseif kind == "font" and fontLines[line] then
 			state.fonts[f[2]] = fontLines[line]
 		elseif kind == "font" then -- name, height of a line, and each letter's space before, ink, space after
@@ -152,6 +155,15 @@ local function parse(message)
 			end
 			state.fonts[f[2]] = font
 			fontLines[line] = font
+		elseif kind == "code" then -- the page for importing a deck: my deck, what came of the last thing done there,
+			state.code, state.mine = f[2], f[3]
+		elseif kind == "desk" then
+			state.desk = { state = f[2], text = f[3] }
+		elseif kind == "pasted" then -- the code that was pasted, and the cards in it, or in my deck without one
+			state.pasted = f[2]
+		elseif kind == "slot" then
+			table.insert(state.slots, { part = f[2], cost = f[3], name = f[4], school = f[5], copies = tonumber(f[6]),
+				have = tonumber(f[7]), pictures = split(f[8]), kind = f[9], icon = f[10] })
 		elseif kind == "idle" then -- not in a duel; the rest is for the design page
 			state.idle = true
 		elseif kind == "counter" then -- the place of one of the game's own windows, in fractions
@@ -292,6 +304,8 @@ local function odds(n, draws)
 	return round(100 * (1 - miss)) .. "%"
 end
 
+local ROLE_OF = { Damage = "Attacks", AOE = "Attacks", Charm = "Blades", Jinx = "Traps", Ward = "Shields", Heal = "Heals" }
+
 -- Notes the spell if the mouse is on it. Its card is shown to the left of `from`.
 local function hover(card, x, y, w, h, from)
 	if over(x, y, w, h) then
@@ -301,15 +315,41 @@ local function hover(card, x, y, w, h, from)
 	return false
 end
 
+-- A card for a spell there is no picture of, on the game's empty card for its school.
+local function plainCard(card, x, y)
+	rect(x + 6, y + 26, CARD_W - 12, 96, SHEET)
+	if card.icon and card.icon ~= "" then
+		image(card.icon, x + 8, y + 18, 112, 112) -- the frame covers what sticks out
+	end
+	if not (SCHOOLS[card.school] and art("blank_" .. card.school, x, y, CARD_W, CARD_H)) and not art("blank", x, y, CARD_W, CARD_H) then
+		rect(x, y, CARD_W, 24, school(card))
+		rect(x, y + 122, CARD_W, CARD_H - 122, BODY)
+	end
+	local size = fitted(card.name, 14, CARD_W - 14)
+	centred(card.name, x, y + 14.5 - size / 2, CARD_W, size, WHITE)
+	centred(card.cost, x + 3, y + 31, 28, fitted(card.cost, 14, 22), YELLOW)
+	if SCHOOLS[card.school] then
+		art("emblem_" .. card.school, x + 101, y + 28, 23, 23)
+	end
+	local role = ROLE_OF[card.kind] or "Utility"
+	art("job_" .. role, x + 100, y + 99, 23, 23)
+	centred(if SCHOOLS[card.school] then card.school else "Spell", x, y + 138, CARD_W, 14, WHITE)
+	centred(role, x, y + 158, CARD_W, 14, WHITE)
+end
+
 local function drawHovered()
 	local files = hovered.card.pictures
 	local gap = 4
-	local x = hovered.from - #files * (CARD_W + gap)
+	local w = math.max(1, #files) * (CARD_W + gap)
+	local x = hovered.from - w
 	if x < gap then
-		x = math.min(hovered.from + 150, W - #files * (CARD_W + gap))
+		x = math.min(hovered.from + 150, W - w)
 	end
 	local lowest = if state.counter then state.counter[2] * 600 else FLOOR -- not over my hand
 	local y = math.clamp(hovered.y + (hovered.h - CARD_H) / 2, gap, math.max(gap, lowest - CARD_H - gap))
+	if #files == 0 then
+		return plainCard(hovered.card, x, y)
+	end
 	for _, file in files do
 		image(file, x, y, CARD_W, CARD_H)
 		x += CARD_W + gap
@@ -468,7 +508,6 @@ local ROLES = {
 for _, role in ROLES do
 	SKINS[role.colour] = SKINS[role.colour] or { file = "cloth", tint = role.colour }
 end
-local ROLE_OF = { Damage = "Attacks", AOE = "Attacks", Charm = "Blades", Jinx = "Traps", Ward = "Shields", Heal = "Heals" }
 
 local function byRole(onlyLeft)
 	local groups = {}
@@ -1304,7 +1343,7 @@ add("D5", "Spread the deck", "A small badge. Point at it and your real cards are
 			rect(cx + cardW - 15, cy + cardH - 13, 15, 13, 0x000000D0)
 			text("x" .. card.left, cx + cardW - 13, cy + cardH - 12, 11, GOLD)
 		end
-		local cards = #card.pictures * (CARD_W + 4)
+		local cards = math.max(1, #card.pictures) * (CARD_W + 4)
 		hover(card, cx, cy, stepX, stepY, if cx > cards + 4 then cx else cx + stepX + cards)
 	end
 end)
@@ -1489,7 +1528,7 @@ add("F1", "Bottom shelf", "Art tiles along the bottom, between the game's button
 		tile(card, tx, ty, size, size, x)
 		if hovered and hovered.card == card then -- its card goes above the shelf, not beside it
 			hovered.y, hovered.h = y - BAR - CARD_H - 4, CARD_H
-			hovered.from = math.clamp(tx + size / 2 + #card.pictures * (CARD_W + 4) / 2, 8 + #card.pictures * (CARD_W + 4), W)
+			hovered.from = math.clamp(tx + size / 2 + math.max(1, #card.pictures) * (CARD_W + 4) / 2, 8 + math.max(1, #card.pictures) * (CARD_W + 4), W)
 		end
 	end
 end)
@@ -1747,13 +1786,18 @@ end
 -- and laid out like the game's Realms page, on the 800 by 600 page those are drawn for. Clicks are kept
 -- from the game only while the button or this page is on screen.
 local MENU = { x = 105, y = 461, w = 569 } -- the menu at the bottom of the settings page, which the tracker finds
-local BUTTON = { 368, 462, 44, 44 } -- in the gap above that menu
+-- Our pages, each with a button in the gap above that menu. The row is centred, however many there are.
+-- A page that is only for outside a duel is not there during one.
+local PAGES = { { id = "design", art = "button", name = "Deck Tracker" }, { id = "import", art = "import", name = "Import Deck", peaceful = true } }
+local BUTTONS = { centre = 390, y = 462, size = 44, apart = 50 }
 local LIST = { x = 92, y = 247, w = 260, h = 21.5 }
+local PASTE, COPY, IMPORT = { 89, 212, 132, 33 }, { 221, 212, 132, 33 }, { 106, 508, 231, 31 }
 local PAGER_LEFT, PAGER_RIGHT, OK = { 126, 508, 31, 31 }, { 286, 508, 31, 31 }, { 106, 546, 231, 31 }
 local TABS = { 64, 38, 648, 47 } -- the game's own buttons along the top
 local INK, CYAN = 0x000000FF, 0x00FFFFFF
-local picking = false
-local page = 1
+local open -- which of our pages is, if any
+local page = 1 -- of the designs
+local copied = false -- my code is in the clipboard
 
 local groups = {}
 for _, design in designs do
@@ -1870,13 +1914,39 @@ local function pageOf(design)
 	return 1
 end
 
+local function pagesNow()
+	return filter(PAGES, function(item)
+		return state.idle or not item.peaceful
+	end)
+end
+
+local function buttonBox(i, count)
+	local x = BUTTONS.centre + (i - (count + 1) / 2) * BUTTONS.apart
+	return { x - BUTTONS.size / 2, BUTTONS.y, BUTTONS.size, BUTTONS.size }
+end
+
+local function canImport()
+	return state.pasted ~= nil and state.code ~= nil and not (state.desk and state.desk.state == "busy")
+end
+
 local function clickOn(point)
-	if inside(point, PAGER_LEFT) then
+	if inside(point, OK) or inside(point, TABS) then
+		open = nil
+	elseif open == "import" then
+		if inside(point, PASTE) then
+			copied = false
+			pasteCode()
+		elseif inside(point, COPY) and state.code then
+			copied = copyText(state.code)
+		elseif inside(point, IMPORT) and canImport() then
+			copied = false
+			importDeck()
+		end
+		return
+	elseif inside(point, PAGER_LEFT) then
 		page = math.max(1, page - 1)
 	elseif inside(point, PAGER_RIGHT) then
 		page = math.min(#groups, page + 1)
-	elseif inside(point, OK) or inside(point, TABS) then
-		picking = false
 	end
 	for i, design in groups[page].designs do
 		if inside(point, rowBox(i)) then
@@ -1929,7 +1999,123 @@ local function leftPage(current, pointed)
 	plate("OK", OK)
 end
 
--- Draws the settings button or the page. Everything here is measured on the game's page.
+-- The page for importing a deck ------------------------------------------------------------------------
+
+local MOODS = { bad = 0xFF9C80FF, partly = YELLOW, busy = YELLOW, done = 0x9CEB8FFF }
+local PARTS = { { id = "main", name = "Deck" }, { id = "side", name = "Side Deck" }, { id = "gear", name = "Item Cards" } }
+
+local function offPlate(value, box)
+	art("plate_off", box[1], box[2], box[3], box[4])
+	label(value, box[1] + 6, box[2], box[3] - 12, box[4], 24.6, GREY, "fancy", true)
+end
+
+local function importLeft()
+	art("left", 64, 106, 323, 473)
+	label("Your Deck", 157, 117, 127, 25, 24.6, INK, "fancy")
+	label(state.mine or "No deck", 92, 150, 260, 28, 28, INK, "normal")
+	label("Deck Code", 119, 186, 199, 25, 24.6, INK, "fancy")
+	plate("Paste", PASTE)
+	if state.code then
+		plate("Copy", COPY)
+	else
+		offPlate("Copy", COPY)
+	end
+
+	local code = state.pasted or state.code
+	if code then
+		gameText(if state.pasted then "The code you pasted:" else "The code of your deck:", 98, 250, 20, CYAN, "normal")
+		local size, y, at = 17, 273, 1
+		for line = 1, 5 do
+			local last = at
+			while last < #code and gameWidth(string.sub(code, at, last + 1), size, "normal") < 236 do
+				last += 1
+			end
+			local more = line == 5 and last < #code
+			gameText(string.sub(code, at, last) .. (if more then "..." else ""), 98, y, size, WHITE, "normal")
+			at, y = last + 1, y + 15
+			if at > #code then
+				break
+			end
+		end
+	end
+
+	local desk = state.desk or { state = "", text = "" }
+	if copied then
+		paragraphs("Copied. Paste it wherever you want to share it.", 98, 366, 250, 21, MOODS.done)
+	elseif desk.text ~= "" then
+		paragraphs(desk.text, 98, 366, 250, 21, MOODS[desk.state] or WHITE)
+	elseif state.pasted then
+		paragraphs("Ready. The cards are on the right; you do not have the ones in red.", 98, 366, 250, 21, WHITE)
+	else
+		paragraphs("Copy a deck code, then click Paste or press Ctrl+V.", 98, 366, 250, 21, WHITE)
+	end
+	paragraphs("Import empties your deck, side deck and item cards, then puts in the cards of the code. Treasure cards go back to your book.",
+		96, 440, 254, 17, 0xE8DCC0FF)
+	if canImport() then
+		plate("Import", IMPORT)
+	else
+		offPlate("Import", IMPORT)
+	end
+	plate("OK", OK)
+end
+
+-- The cards of the pasted code, or of my deck, in two columns
+local function importRight()
+	local lines = {}
+	for _, part in PARTS do
+		local cards = filter(state.slots, function(card)
+			return card.part == part.id
+		end)
+		local all, have = 0, 0
+		for _, card in cards do
+			all += card.copies
+			have += card.have
+		end
+		if all > 0 then
+			table.insert(lines, { heading = `{part.name}  {if have < all then `{have}/{all}` else all}` })
+			for _, card in cards do
+				table.insert(lines, { card = card })
+			end
+		end
+	end
+	label(if state.pasted then "Pasted Deck" else "Your Cards", 400, 112, 296, 26, 28, INK, "fancy")
+	if #lines == 0 then
+		return label("No cards", 400, 150, 296, 26, 24, INK, "normal")
+	end
+	local columns = if #lines > 24 then 2 else 1
+	local per = math.max(12, math.ceil((#lines + columns - 1) / columns))
+	local w, h = 296 / columns, math.min(20, 420 / per)
+	local at = 0
+	for _, line in lines do
+		if line.heading and at % per == per - 1 then
+			at += 1 -- not alone at the foot of a column
+		end
+		local x, y = 400 + at // per * w, 144 + at % per * h
+		if line.heading then
+			rect(x, y, w - 3, h - 1, NAVY)
+			local size = math.min(h * 0.72, 12)
+			centred(line.heading, x, y + (h - size) / 2 - 0.5, w - 3, fitted(line.heading, size, w - 12), YELLOW)
+		else
+			local card = line.card
+			local short = card.have < card.copies
+			local size = math.min(h * 0.7, 13)
+			local textY = y + (h - size) / 2 - 0.5
+			local count = if short then `{card.have}/{card.copies}` else `x{card.copies}`
+			local countW = textWidth(count, size) + 6
+			rect(x, y, w - 3, h - 1, BODY)
+			rect(x, y, h * 1.3, h - 1, school(card))
+			centred(card.cost, x, textY, h * 1.3, fitted(card.cost, size, h * 1.2), WHITE)
+			local nameW = w - 3 - h * 1.3 - 5 - countW
+			local nameSize = fitted(card.name, size, nameW)
+			text(card.name, x + h * 1.3 + 4, y + (h - nameSize) / 2 - 0.5, nameSize, if short then MOODS.bad else light(card), nameW)
+			rightAligned(count, x + w - 6, textY, size, if short then MOODS.bad else GOLD)
+			hover(card, x, y, w - 3, h, x)
+		end
+		at += 1
+	end
+end
+
+-- Draws the row of settings buttons or a page. Everything here is measured on the game's page.
 local function settings(place)
 	local frame, frameW, frameMouse = s, W, mouse
 	local size = place[3] * W / MENU.w -- of one of the page's pixels
@@ -1942,30 +2128,54 @@ local function settings(place)
 		takeClicks((ox + box[1]) * s, (oy + box[2]) * s, box[3] * s, box[4] * s, pass)
 	end
 
+	local pages = pagesNow()
+	if state.idle ~= true and open == "import" then
+		open = nil -- a duel has started
+	end
 	local x, y = getClick()
 	while x do
 		local point = { x = x / s - ox, y = y / s - oy }
-		if picking then
+		if open then
 			clickOn(point)
-		elseif inside(point, BUTTON) then
-			picking, page = true, pageOf(chosen())
+		else
+			for i, item in pages do
+				if inside(point, buttonBox(i, #pages)) then
+					open, page, copied = item.id, pageOf(chosen()), false
+				end
+			end
 		end
 		x, y = getClick()
 	end
 
-	if picking then
+	if open then
 		keep(TABS, true) -- they close this page, and work as always
 		keep({ 0, 86, 727, 514 })
+		art("scroll", 243, 0, 294, 52)
+		for _, item in PAGES do
+			if item.id == open then
+				label(item.name, 290, 0, 200, 26, 28, INK, "fancy")
+			end
+		end
+		if not art("right", 387, 106, 322, 473) then
+			rect(64, 106, 645, 473, 0xC8A878FF)
+		end
+	end
+	if open == "import" then
+		if isPastePressed() then
+			copied = false
+			pasteCode()
+		end
+		importLeft()
+		importRight()
+		if hovered then
+			drawHovered()
+		end
+	elseif open then
 		local current, pointed = chosen(), nil
 		for i, design in groups[page].designs do
 			if inside(mouse, rowBox(i)) then
 				pointed = design
 			end
-		end
-		art("scroll", 243, 0, 294, 52)
-		label("Deck Tracker", 290, 0, 200, 26, 28, INK, "fancy")
-		if not art("right", 387, 106, 322, 473) then
-			rect(64, 106, 645, 473, 0xC8A878FF)
 		end
 		-- What a design slides out over the left page is on top while the mouse is on the preview.
 		if inside(mouse, { 387, 106, 322, 473 }) then
@@ -1976,14 +2186,18 @@ local function settings(place)
 			leftPage(current, pointed)
 		end
 	else
-		keep(BUTTON)
-		local pointed = inside(mouse, BUTTON)
-		if not art(if pointed then "button_over" else "button_rest", BUTTON[1], BUTTON[2], BUTTON[3], BUTTON[4]) then
-			rect(BUTTON[1], BUTTON[2], BUTTON[3], BUTTON[4], NAVY, 22)
-			centred("Deck", BUTTON[1], BUTTON[2] + 15, BUTTON[3], 14, WHITE)
-		end
-		if pointed then
-			tip("Deck Tracker", 390, BUTTON[2] - 3)
+		for i, item in pages do
+			local box = buttonBox(i, #pages)
+			local x, y, w, h = table.unpack(box)
+			keep(box)
+			local pointed = inside(mouse, box)
+			if not art(`{item.art}_{if pointed then "over" else "rest"}`, x, y, w, h) then
+				rect(x, y, w, h, NAVY, w / 2)
+				centred(if item.id == "import" then "Import" else "Deck", x, y + 16, w, 12, WHITE)
+			end
+			if pointed then
+				tip(item.name, x + w / 2, y - 3)
+			end
 		end
 	end
 	s, ox, oy, W, mouse = frame, 0, 0, frameW, frameMouse
@@ -2017,7 +2231,7 @@ end
 function OnFrame(width, height)
 	local message = getMessage()
 	if not message or message == "hide" then
-		picking = false
+		open = nil
 		return
 	end
 	s, W = height / 600, width / height * 600
@@ -2038,7 +2252,7 @@ function OnFrame(width, height)
 	if place[1] then -- the settings page is open, and the deck would cover its buttons
 		return settings(place)
 	end
-	picking = false
+	open = nil
 	if state.idle then
 		return
 	end

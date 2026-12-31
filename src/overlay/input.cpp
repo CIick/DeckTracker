@@ -3,8 +3,10 @@
 #include <Windows.h>
 #include <windowsx.h>
 
+#include <algorithm>
 #include <deque>
 #include <mutex>
+#include <utility>
 #include <vector>
 
 #include "log.h"
@@ -28,6 +30,9 @@ static WNDPROC game_procedure;
 static bool wide;
 static unsigned frame_width, frame_height;
 static bool holding; // the press was ours, so its release is too
+static bool paste_asked, paste_watched, pasted;
+static std::deque<std::function<void()>> jobs;
+static UINT job_message;
 
 static bool take(HWND window, LPARAM where)
 {
@@ -47,6 +52,22 @@ static bool take(HWND window, LPARAM where)
     return false;
 }
 
+static void do_jobs()
+{
+    while (true)
+    {
+        std::function<void()> job;
+        {
+            std::scoped_lock hold(lock);
+            if (jobs.empty())
+                return;
+            job = std::move(jobs.front());
+            jobs.pop_front();
+        }
+        job();
+    }
+}
+
 static LRESULT CALLBACK on_message(HWND window, UINT message, WPARAM first, LPARAM second)
 {
     if (message == WM_LBUTTONDOWN || message == WM_LBUTTONDBLCLK)
@@ -58,6 +79,20 @@ static LRESULT CALLBACK on_message(HWND window, UINT message, WPARAM first, LPAR
     else if (message == WM_LBUTTONUP && holding)
     {
         holding = false;
+        return 0;
+    }
+    else if (message == WM_KEYDOWN && first == 'V' && GetKeyState(VK_CONTROL) < 0)
+    {
+        std::scoped_lock hold(lock);
+        if (paste_watched)
+        {
+            pasted = true;
+            return 0;
+        }
+    }
+    else if (job_message && message == job_message)
+    {
+        do_jobs();
         return 0;
     }
     return wide ? CallWindowProcW(game_procedure, window, message, first, second)
@@ -73,7 +108,11 @@ void watch_window(HWND window, unsigned width, unsigned height)
     }
     if (!window || window == watched)
         return;
-    watched = window;
+    {
+        std::scoped_lock hold(lock);
+        watched = window;
+        job_message = RegisterWindowMessageW(L"DeckTracker job");
+    }
     wide = IsWindowUnicode(window);
     // Known before the switch: messages can arrive as soon as it is made.
     game_procedure = reinterpret_cast<WNDPROC>(wide ? GetWindowLongPtrW(window, GWLP_WNDPROC)
@@ -95,6 +134,8 @@ void finish_click_areas()
     asked.clear();
     if (areas.empty())
         clicks.clear();
+    paste_watched = std::exchange(paste_asked, false);
+    pasted = pasted && paste_watched;
 }
 
 bool next_click(float &x, float &y)
@@ -109,3 +150,62 @@ bool next_click(float &x, float &y)
 }
 
 bool alt_held() { return watched && GetForegroundWindow() == watched && GetAsyncKeyState(VK_MENU) < 0; }
+
+bool paste_pressed()
+{
+    std::scoped_lock hold(lock);
+    paste_asked = true;
+    return std::exchange(pasted, false);
+}
+
+std::string clipboard_text()
+{
+    std::string text;
+    if (!OpenClipboard(watched))
+        return text;
+    if (const HANDLE data = GetClipboardData(CF_UNICODETEXT))
+        if (const auto *letters = static_cast<const wchar_t *>(GlobalLock(data)))
+        {
+            // Codes are plain ASCII; anything else only has to stay "not a code".
+            const std::size_t most = GlobalSize(data) / sizeof(wchar_t);
+            for (std::size_t i = 0; i < most && i < 20'000 && letters[i]; ++i)
+                text += letters[i] < 128 ? static_cast<char>(letters[i]) : '?';
+            GlobalUnlock(data);
+        }
+    CloseClipboard();
+    return text;
+}
+
+bool copy_text(const std::string &text)
+{
+    const HGLOBAL data = GlobalAlloc(GMEM_MOVEABLE, (text.size() + 1) * sizeof(wchar_t));
+    auto *letters = data ? static_cast<wchar_t *>(GlobalLock(data)) : nullptr;
+    bool copied = false;
+    if (letters)
+    {
+        std::ranges::copy(text, letters); // ASCII only
+        letters[text.size()] = 0;
+        GlobalUnlock(data);
+        if (OpenClipboard(watched))
+        {
+            copied = EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, data);
+            CloseClipboard();
+        }
+    }
+    if (data && !copied) // otherwise it is the clipboard's now
+        GlobalFree(data);
+    return copied;
+}
+
+bool on_game_thread(std::function<void()> work)
+{
+    HWND window;
+    {
+        std::scoped_lock hold(lock);
+        if (!watched)
+            return false;
+        window = watched;
+        jobs.push_back(std::move(work));
+    }
+    return PostMessageW(window, job_message, 0, 0);
+}

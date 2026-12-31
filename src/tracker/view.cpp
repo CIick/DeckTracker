@@ -106,7 +106,8 @@ std::string render(const DuelState &duel, std::pair<int, int> record, Spells &sp
         for (const Row &row : by_cost(casts))
         {
             const SpellInfo &info = *row.same[0];
-            result += line("cast", info.cost, info.name, info.school, spells.art(info.image), row.copies, cards_of(row, spells, {}));
+            result += line("cast", info.cost, info.name, info.school, spells.art(info.image), row.copies, cards_of(row, spells, {}),
+                           info.kind, spells.icon(info.image));
         }
     }
     return result;

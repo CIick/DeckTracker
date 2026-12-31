@@ -33,6 +33,16 @@ static Picture blank_buttons(const Catalog &game)
     return result;
 }
 
+// A quarter turn: what pointed right points down.
+static Picture turned(const Picture &picture)
+{
+    Picture result(picture.height, picture.width);
+    for (int y = 0; y < picture.height; ++y)
+        for (int x = 0; x < picture.width; ++x)
+            std::copy_n(picture.at(x, y), 4, result.at(picture.height - 1 - y, x));
+    return result;
+}
+
 static void design_page(const Catalog &game)
 {
     const auto picture = [&](const std::string &path) { return read_picture(game.gui("GUI/" + path)); };
@@ -46,7 +56,8 @@ static void design_page(const Catalog &game)
 
     const Picture plates = picture("Buttons/Button_Red01.dds"), marks = picture("Buttons/Button_Text_List.dds"),
                   arrows = picture("Buttons/Button_Arrow01.dds"), blanks = blank_buttons(game),
-                  cards = picture("Icons/Add-Card-to-Deck.dds").crop_to_content().shrink_to_fit(40);
+                  cards = picture("Icons/Add-Card-to-Deck.dds").crop_to_content().shrink_to_fit(40),
+                  incoming = turned(picture("Art/Arrow_Popup01.dds").crop(84, 0, 128, 32)).resize(30, 38);
     for (int i = 0; i < 4; ++i)
     {
         const std::string state = STATES[i];
@@ -58,6 +69,9 @@ static void design_page(const Catalog &game)
         Picture button = blanks.crop(x * 64, y * 64, x * 64 + 64, y * 64 + 64);
         button.draw(cards, (64 - cards.width) / 2, (64 - cards.height) / 2);
         save("button_" + state, button);
+        Picture import = blanks.crop(x * 64, y * 64, x * 64 + 64, y * 64 + 64);
+        import.draw(incoming, 17, 14);
+        save("import_" + state, import);
     }
     for (const std::string part : {"TL", "T", "TR", "L", "C", "R", "BL", "B", "BR"})
         save("tip_" + part, picture("Tooltip/bubble_" + part + ".png"));
@@ -94,13 +108,17 @@ static void deck_panels(const Catalog &game)
     // Each school's colour is the cloth at the top of its cards.
     for (const std::string school : {"Fire", "Ice", "Storm", "Myth", "Life", "Death", "Balance", "Star", "Sun", "Moon", "Shadow"})
     {
-        save("cloth_" + school, picture("Cards/School_" + school + "_Blnk.dds").crop(84, 6, 114, 24));
+        const Picture blank = picture("Cards/School_" + school + "_Blnk.dds");
+        save("cloth_" + school, blank.crop(84, 6, 114, 24));
+        save("blank_" + school, blank.crop(0, 0, 128, 196));
         const Picture emblem = picture("Schools/Button_" + school + ".dds");
         const int half = emblem.width / 2;
         save("emblem_" + school, emblem.crop(0, 0, half, half).resize(32, 32));
         save("spent_" + school, emblem.crop(half, half, half * 2, half * 2).resize(32, 32));
     }
-    Picture plain = picture("Cards/School_BW_Blnk.dds").crop(84, 6, 114, 24);
+    const Picture grey_card = picture("Cards/School_BW_Blnk.dds");
+    save("blank", grey_card.crop(0, 0, 128, 196));
+    Picture plain = grey_card.crop(84, 6, 114, 24);
     for (std::size_t i = 0; i < plain.pixels.size(); i += 4)
     {
         std::uint8_t *pixel = &plain.pixels[i];

@@ -38,6 +38,7 @@ private:
     std::pair<Address, Address> find_character(Address client) const;
     Address global(Address &known, const char *code, int skip);
     Address behavior(Address object, std::string_view name) const; // 0 if it has none
+    std::pair<SideCard, int> treasure(Address entry) const; // a card and its copies, in a deck or a treasure book
     std::string name_of(std::uint64_t owner, const std::vector<Address> &objects);
     Address root_window();
 

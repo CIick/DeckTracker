@@ -106,6 +106,14 @@ static int take_clicks(lua_State *L)
     printf("%s\t%.2f\t%.2f\t%.2f\t%.2f\n", lua_toboolean(L, 5) ? "passed" : "clicks", n(L, 1), n(L, 2), n(L, 3), n(L, 4));
     return 0;
 }
+static int is_paste_pressed(lua_State *L) { return lua_pushboolean(L, false), 1; }
+static int paste_code(lua_State *) { return puts("paste"), 0; }
+static int import_deck(lua_State *) { return puts("import"), 0; }
+static int copy_text(lua_State *L)
+{
+    printf("copy\t%s\n", luaL_checkstring(L, 1));
+    return lua_pushboolean(L, true), 1;
+}
 static int is_alt_held(lua_State *L) { return lua_pushboolean(L, alt), 1; }
 static int get_design(lua_State *L) { return lua_pushstring(L, design.c_str()), 1; }
 static int set_design(lua_State *L)
@@ -154,6 +162,10 @@ int main(int count, char **arguments)
     global("takeClicks", take_clicks);
     global("getClick", get_click);
     global("isAltHeld", is_alt_held);
+    global("isPastePressed", is_paste_pressed);
+    global("pasteCode", paste_code);
+    global("importDeck", import_deck);
+    global("copyText", copy_text);
     global("getDesign", get_design);
     global("setDesign", set_design);
     global("report", report);

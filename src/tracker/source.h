@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include "deck_code.h"
 #include "model.h"
 #include "view.h"
 
@@ -29,12 +30,6 @@ struct Snapshot
     int my_slot;
     std::vector<Event> events;
     Pips pips;
-};
-
-struct EquippedDeck
-{
-    std::string name;
-    Cards chosen, from_gear;
 };
 
 using Path = std::initializer_list<const char *>; // names of windows, each inside the one before
